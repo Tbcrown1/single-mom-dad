@@ -1,0 +1,10 @@
+{
+  "name": "single mom&dad",
+  "short_name": "mom&dad",
+  "description": "A safe community where Nigerian single moms and dads meet.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fbf8f3",
+  "theme_color": "#0e7c5a",
+  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

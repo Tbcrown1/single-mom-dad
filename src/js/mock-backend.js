@@ -1,0 +1,473 @@
+// ===========================================================================
+// DEMO BACKEND - for local development and design review ONLY.
+// It mimics docs/API.md inside the browser using localStorage so the whole
+// frontend can be exercised without a server. It is NOT secure (no real
+// hashing cost, no server-side enforcement). Never use MODE 'mock' in production.
+// ===========================================================================
+import { CONFIG } from './config.js';
+import { ApiError } from './errors.js';
+import { NG_STATES, INTERESTS } from './data.js';
+import {
+  bus, sleep, uid, normalizeNgPhone, normalizeEmail, isValidEmail, isValidName, ageFromDob,
+  passwordIssues, maskEmail, maskPhone, cleanText,
+} from './utils.js';
+
+const KEY = 'smd_mock_db_v1';
+const SESSION_KEY = 'smd_mock_uid';
+const mem = { voice: new Map(), video: new Map() }; // blobs that cannot persist in localStorage
+
+// ---- seed profiles (deterministic) -------------------------------------------
+const BIOS = [
+  'Raising my little ones and chasing peace of mind. Looking for someone kind, honest and family-minded.',
+  'Church on Sundays, jollof on Saturdays. I would love a partner who laughs easily.',
+  'Hard-working parent, weekend cook. Ready for something real and drama-free.',
+  'My kids are my world. I want a calm, respectful friendship that can grow into more.',
+  'Believer, dreamer, early riser. Let us talk about life, family and good food.',
+  'Fitness in the morning, business by day, family in the evening. Looking for a genuine connection.',
+];
+const JOBS = ['Nurse', 'Teacher', 'Civil servant', 'Trader', 'Engineer', 'Banker', 'Entrepreneur', 'Software developer', 'Pharmacist', 'Fashion designer', 'Accountant', 'Farmer'];
+const BANDS = ['Under 5', '5 to 12', '13 to 17', 'Mixed ages'];
+const MOMS = [['Adaeze', 34, 'Lagos', 'Lekki'], ['Funmilayo', 31, 'Oyo', 'Ibadan'], ['Hauwa', 36, 'Kano', 'Kano'], ['Ngozi', 29, 'Enugu', 'Enugu'], ['Blessing', 33, 'Rivers', 'Port Harcourt'], ['Zainab', 35, 'FCT - Abuja', 'Gwarinpa'], ['Chiamaka', 30, 'Anambra', 'Awka'], ['Temitope', 32, 'Ogun', 'Abeokuta'], ['Ifeoma', 37, 'Imo', 'Owerri'], ['Aisha', 28, 'Kaduna', 'Kaduna'], ['Yetunde', 38, 'Lagos', 'Ikeja'], ['Folake', 34, 'Osun', 'Osogbo']];
+const DADS = [['Chukwuemeka', 38, 'Lagos', 'Ajah'], ['Tunde', 36, 'Oyo', 'Ibadan'], ['Ibrahim', 40, 'Kaduna', 'Zaria'], ['Emeka', 35, 'Enugu', 'Enugu'], ['Olumide', 37, 'FCT - Abuja', 'Wuse'], ['Segun', 34, 'Ogun', 'Abeokuta'], ['Uche', 39, 'Delta', 'Asaba'], ['Musa', 41, 'Kano', 'Kano'], ['Kelechi', 33, 'Rivers', 'Port Harcourt'], ['Babatunde', 42, 'Lagos', 'Surulere'], ['Daniel', 36, 'Plateau', 'Jos'], ['Samuel', 38, 'Edo', 'Benin City']];
+
+function buildSeeds() {
+  const make = (list, role) => list.map(([firstName, age, state, city], i) => {
+    const n = (role === 'mom' ? 0 : 50) + i;
+    return {
+      id: `seed_${role}_${i}`, role, firstName, age, state, city, seed: true,
+      kids: 1 + (i % 3), kidsAges: BANDS[i % BANDS.length], occupation: JOBS[(i * 5 + (role === 'dad' ? 3 : 0)) % JOBS.length],
+      religion: ['Christian', 'Muslim', 'Christian', 'Prefer not to say'][i % 4], intent: ['Serious relationship', 'Marriage', 'Friendship first'][i % 3],
+      openToMoreKids: ['Maybe', 'Yes', 'No'][i % 3], bio: BIOS[n % BIOS.length],
+      interests: [0, 1, 2].map((k) => INTERESTS[(n + k * 3) % INTERESTS.length]), verified: true, media: [], photoUrl: '',
+      likesBack: i % 3 !== 0,
+    };
+  });
+  return [...make(MOMS, 'mom'), ...make(DADS, 'dad')];
+}
+const SEEDS = buildSeeds();
+
+// ---- storage -----------------------------------------------------------------
+function freshDb() {
+  return { v: 1, users: [], swipes: {}, matches: [], messages: {}, blocks: {}, reports: [], trusted: {}, challenges: {} };
+}
+let db = (() => {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.v === 1) return d; } catch { /* ignore */ }
+  return freshDb();
+})();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* quota */ }
+}
+
+async function sha(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const getSessionUid = () => sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
+function setSession(userId, remember) {
+  sessionStorage.setItem(SESSION_KEY, userId);
+  if (remember) localStorage.setItem(SESSION_KEY, userId);
+}
+function clearSession() { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); }
+
+const findById = (id) => db.users.find((u) => u.id === id) || SEEDS.find((u) => u.id === id);
+function me() {
+  const id = getSessionUid();
+  return db.users.find((u) => u.id === id) || null;
+}
+function requireMe() {
+  const u = me();
+  if (!u) throw new ApiError('unauthorized', 'Please log in to continue.', 401);
+  return u;
+}
+
+// ---- views -------------------------------------------------------------------
+const approvedMedia = (u) => (u.media || []).filter((m) => m.status === 'approved');
+function pub(u) {
+  const photo = approvedMedia(u).find((m) => m.kind === 'image');
+  return {
+    id: u.id, role: u.role, firstName: u.firstName, age: u.age ?? ageFromDob(u.dob), state: u.state, city: u.city, kids: u.kids, kidsAges: u.kidsAges,
+    occupation: u.occupation, religion: u.religion, intent: u.intent, openToMoreKids: u.openToMoreKids, bio: u.bio, interests: u.interests || [],
+    verified: !!u.verified, photoUrl: photo?.thumbUrl || photo?.url || '', media: approvedMedia(u).map(mediaView),
+  };
+}
+function mediaView(m) {
+  return { id: m.id, kind: m.kind, url: m.kind === 'video' ? mem.video.get(m.id) || '' : m.url, thumbUrl: m.thumbUrl, posterUrl: m.posterUrl, durationSec: m.durationSec, status: m.status };
+}
+function self(u) {
+  return {
+    ...pub(u), email: u.email, phone: u.phone, lastName: u.lastName, dob: u.dob, onboarded: !!u.onboarded, settings: u.settings,
+    media: (u.media || []).map(mediaView), emailVerified: true, phoneVerified: true,
+  };
+}
+const DEFAULT_SETTINGS = () => ({
+  discovery: { show: 'opposite', minAge: 18, maxAge: 70, state: '' }, paused: false,
+  notifications: { matches: true, messages: true, calls: true }, privacy: { hideLastActive: false },
+});
+
+// ---- helpers -----------------------------------------------------------------
+function newChallenge(purpose, extra = {}) {
+  const id = uid();
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  db.challenges[id] = { id, purpose, code, attempts: 0, expires: Date.now() + 5 * 60_000, ...extra };
+  const ids = Object.keys(db.challenges);
+  if (ids.length > 30) delete db.challenges[ids[0]];
+  save();
+  return db.challenges[id];
+}
+function checkChallenge(id, code, purpose) {
+  const c = db.challenges[id];
+  if (!c || c.purpose !== purpose) throw new ApiError('invalid_code', 'That code is not valid. Request a new one.', 400);
+  if (Date.now() > c.expires) { delete db.challenges[id]; save(); throw new ApiError('expired_code', 'That code has expired. Request a new one.', 400); }
+  if (c.attempts >= 5) throw new ApiError('too_many_attempts', 'Too many wrong attempts. Request a new code.', 429);
+  if (String(code) !== c.code) {
+    c.attempts++; save();
+    throw new ApiError('invalid_code', `Incorrect code. ${5 - c.attempts} attempts left.`, 400);
+  }
+  return c;
+}
+function findByIdentifier(identifier) {
+  const raw = String(identifier || '').trim();
+  const email = normalizeEmail(raw);
+  const phone = normalizeNgPhone(raw);
+  return db.users.find((u) => (isValidEmail(email) && u.email === email) || (phone && u.phone === phone));
+}
+const reply = (o) => o;
+const demo = (c) => (CONFIG.MODE === 'mock' ? { _demoCode: c.code } : {});
+
+function validateProfilePatch(b) {
+  const out = {};
+  const str = (k, max) => { if (b[k] !== undefined) out[k] = cleanText(b[k], max); };
+  str('bio', CONFIG.LIMITS.BIO_MAX); str('occupation', 60); str('city', 60);
+  for (const k of ['kidsAges', 'religion', 'intent', 'openToMoreKids']) str(k, 40);
+  if (b.kids !== undefined) {
+    const n = Number(b.kids);
+    if (!Number.isInteger(n) || n < 1 || n > 15) throw new ApiError('validation', 'Number of children must be between 1 and 15.', 422);
+    out.kids = n;
+  }
+  if (b.state !== undefined) {
+    if (!NG_STATES.includes(b.state)) throw new ApiError('validation', 'Choose a valid Nigerian state.', 422);
+    out.state = b.state;
+  }
+  if (b.interests !== undefined) {
+    if (!Array.isArray(b.interests) || b.interests.length > CONFIG.LIMITS.MAX_INTERESTS) throw new ApiError('validation', 'Choose up to 6 interests.', 422);
+    out.interests = b.interests.filter((i) => INTERESTS.includes(i));
+  }
+  if (b.onboarded === true) out.onboarded = true;
+  return out;
+}
+
+// ---- route handlers --------------------------------------------------------------
+const routes = [];
+const on = (method, re, fn) => routes.push([method, new RegExp(`^${re}$`), fn]);
+
+on('GET', '/auth/csrf', async () => ({ csrfToken: 'mock' }));
+
+on('POST', '/auth/register', async ({ body: b }) => {
+  const v = {};
+  if (b.website) throw new ApiError('validation', 'Could not process this request.', 400); // honeypot
+  if (!['mom', 'dad'].includes(b.role)) v.role = 'Choose single mom or single dad.';
+  if (!isValidName(b.firstName || '')) v.firstName = 'Enter a valid first name.';
+  if (!isValidName(b.lastName || '')) v.lastName = 'Enter a valid last name.';
+  const email = normalizeEmail(b.email); if (!isValidEmail(email)) v.email = 'Enter a valid email address.';
+  const phone = normalizeNgPhone(b.phone); if (!phone) v.phone = 'Enter a valid Nigerian mobile number.';
+  const age = ageFromDob(b.dob); if (age < CONFIG.MIN_AGE || age > 90) v.dob = `You must be at least ${CONFIG.MIN_AGE} years old.`;
+  const issues = passwordIssues(b.password, { email }); if (issues.length) v.password = issues.join('. ');
+  if (!NG_STATES.includes(b.state)) v.state = 'Choose your state.';
+  if (!b.confirmNigerian || !b.confirmSingleParent || !b.acceptTerms) v.confirm = 'Please accept all the confirmations to continue.';
+  if (Object.keys(v).length) throw new ApiError('validation', 'Please fix the highlighted fields.', 422, v);
+
+  const salt = uid();
+  const exists = db.users.some((u) => u.email === email || u.phone === phone);
+  const c = newChallenge('register', {
+    exists, // real backends must NOT reveal this (prevents account enumeration)
+    payload: {
+      id: 'user_' + uid().slice(0, 8), role: b.role, firstName: cleanText(b.firstName, 40), lastName: cleanText(b.lastName, 40), email, phone, dob: b.dob,
+      state: b.state, city: cleanText(b.city, 60), salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '', verified: true,
+      onboarded: false, media: [], settings: DEFAULT_SETTINGS(), failCount: 0, createdAt: new Date().toISOString(),
+    },
+  });
+  return reply({ challengeId: c.id, maskedTo: maskPhone(phone), ...demo(c) });
+});
+
+on('POST', '/auth/otp/verify', async ({ body: b }) => {
+  const c = db.challenges[b.challengeId];
+  const purpose = c?.purpose === 'register' ? 'register' : 'login';
+  checkChallenge(b.challengeId, b.code, purpose);
+  let user;
+  if (purpose === 'register') {
+    if (c.exists) throw new ApiError('invalid_code', 'That code is not valid. Request a new one.', 400);
+    user = c.payload;
+    db.users.push(user);
+  } else {
+    user = db.users.find((u) => u.id === c.userId);
+    if (b.trustDevice) db.trusted[user.id] = true;
+  }
+  delete db.challenges[c.id];
+  save();
+  setSession(user.id, !!b.trustDevice);
+  return { accessToken: 'mock.' + uid(), user: self(user) };
+});
+
+on('POST', '/auth/otp/resend', async ({ body: b }) => {
+  const c = db.challenges[b.challengeId];
+  if (!c) throw new ApiError('invalid_code', 'Start again to get a new code.', 400);
+  c.code = String(Math.floor(100000 + Math.random() * 900000));
+  c.expires = Date.now() + 5 * 60_000; c.attempts = 0; save();
+  return reply({ ok: true, ...demo(c) });
+});
+
+on('POST', '/auth/login', async ({ body: b }) => {
+  const user = findByIdentifier(b.identifier);
+  const bad = new ApiError('invalid_credentials', 'Incorrect email/phone or password.', 401);
+  if (!user) { await sha('x' + b.password); throw bad; } // keep timing similar
+  if (user.lockedUntil && Date.now() < user.lockedUntil) throw new ApiError('locked', 'Too many attempts. Please try again in 15 minutes or reset your password.', 429);
+  if ((await sha(user.salt + b.password)) !== user.hash) {
+    user.failCount = (user.failCount || 0) + 1;
+    if (user.failCount >= 5) { user.lockedUntil = Date.now() + 15 * 60_000; user.failCount = 0; }
+    save();
+    throw bad;
+  }
+  user.failCount = 0; save();
+  if (db.trusted[user.id]) { setSession(user.id, true); return { accessToken: 'mock.' + uid(), user: self(user) }; }
+  const c = newChallenge('login', { userId: user.id });
+  return { challengeId: c.id, maskedTo: maskPhone(user.phone), ...demo(c) };
+});
+
+on('POST', '/auth/refresh', async () => {
+  const u = me();
+  if (!u) throw new ApiError('unauthorized', 'Session expired.', 401);
+  return { accessToken: 'mock.' + uid(), user: self(u) };
+});
+on('POST', '/auth/logout', async () => { clearSession(); return {}; });
+on('POST', '/auth/logout-all', async () => { const u = me(); if (u) delete db.trusted[u.id]; save(); clearSession(); return {}; });
+
+on('POST', '/auth/password/forgot', async ({ body: b }) => {
+  const user = findByIdentifier(b.identifier);
+  const c = newChallenge('reset', { userId: user?.id || null });
+  // Always the same response whether or not the account exists.
+  return { challengeId: c.id, ...(user ? demo(c) : {}) };
+});
+on('POST', '/auth/password/reset', async ({ body: b }) => {
+  const c = checkChallenge(b.challengeId, b.code, 'reset');
+  const user = db.users.find((u) => u.id === c.userId);
+  if (!user) throw new ApiError('invalid_code', 'That code is not valid. Request a new one.', 400);
+  const issues = passwordIssues(b.newPassword, { email: user.email });
+  if (issues.length) throw new ApiError('validation', issues.join('. '), 422, { password: issues.join('. ') });
+  user.salt = uid(); user.hash = await sha(user.salt + b.newPassword); user.lockedUntil = 0; user.failCount = 0;
+  delete db.trusted[user.id]; delete db.challenges[c.id]; save();
+  return { ok: true };
+});
+on('POST', '/auth/recover', async ({ body: b }) => {
+  const full = `${b.firstName || ''} ${b.lastName || ''}`.trim().toLowerCase();
+  const user = db.users.find((u) => `${u.firstName} ${u.lastName}`.toLowerCase() === full && u.dob === b.dob);
+  // Real backends: ALWAYS return the same generic response and send hints to the verified contacts.
+  return { ok: true, ...(user ? { _demoHint: { email: maskEmail(user.email), phone: maskPhone(user.phone) } } : {}) };
+});
+
+on('GET', '/me', async () => ({ user: self(requireMe()) }));
+on('PATCH', '/me', async ({ body: b }) => {
+  const u = requireMe();
+  const patch = validateProfilePatch(b);
+  if (patch.onboarded && !(u.bio || patch.bio)) throw new ApiError('validation', 'Add a short bio to finish setting up.', 422);
+  Object.assign(u, patch); save();
+  return { user: self(u) };
+});
+on('PATCH', '/me/settings', async ({ body: b }) => {
+  const u = requireMe();
+  const s = u.settings || DEFAULT_SETTINGS();
+  if (b.discovery) {
+    const d = b.discovery;
+    if (d.show && !['opposite', 'mom', 'dad', 'all'].includes(d.show)) throw new ApiError('validation', 'Invalid option.', 422);
+    Object.assign(s.discovery, {
+      ...(d.show ? { show: d.show } : {}), ...(d.minAge ? { minAge: Math.max(18, +d.minAge) } : {}), ...(d.maxAge ? { maxAge: Math.min(99, +d.maxAge) } : {}),
+      ...(d.state !== undefined ? { state: NG_STATES.includes(d.state) ? d.state : '' } : {}),
+    });
+  }
+  if (typeof b.paused === 'boolean') s.paused = b.paused;
+  if (b.notifications) for (const k of Object.keys(s.notifications)) if (typeof b.notifications[k] === 'boolean') s.notifications[k] = b.notifications[k];
+  if (b.privacy && typeof b.privacy.hideLastActive === 'boolean') s.privacy.hideLastActive = b.privacy.hideLastActive;
+  u.settings = s; save();
+  return { user: self(u) };
+});
+on('POST', '/me/password', async ({ body: b }) => {
+  const u = requireMe();
+  if ((await sha(u.salt + b.current)) !== u.hash) throw new ApiError('invalid_credentials', 'Your current password is incorrect.', 401);
+  const issues = passwordIssues(b.newPassword, { email: u.email });
+  if (issues.length) throw new ApiError('validation', issues.join('. '), 422);
+  u.salt = uid(); u.hash = await sha(u.salt + b.newPassword); save();
+  return { ok: true };
+});
+on('DELETE', '/me', async ({ body: b }) => {
+  const u = requireMe();
+  if ((await sha(u.salt + b.password)) !== u.hash) throw new ApiError('invalid_credentials', 'Your password is incorrect.', 401);
+  db.users = db.users.filter((x) => x.id !== u.id);
+  db.matches = db.matches.filter((m) => m.meId !== u.id);
+  clearSession(); save();
+  return {};
+});
+
+// --- media ---
+on('GET', '/me/media', async () => ({ items: (requireMe().media || []).map(mediaView) }));
+on('POST', '/me/media/uploads', async ({ body: b }) => {
+  const u = requireMe();
+  const L = CONFIG.LIMITS;
+  const kind = String(b.mime || '').startsWith('video/') ? 'video' : 'image';
+  const count = (u.media || []).filter((m) => m.kind === kind).length;
+  if (kind === 'image' && count >= L.MAX_IMAGES) throw new ApiError('media_limit', `You can upload up to ${L.MAX_IMAGES} photos. Delete one first.`, 409);
+  if (kind === 'video' && count >= L.MAX_VIDEOS) throw new ApiError('media_limit', `You can upload up to ${L.MAX_VIDEOS} videos. Delete one first.`, 409);
+  if (kind === 'video' && !(b.durationSec > 0 && b.durationSec <= L.VIDEO_MAX_SECONDS + 0.5)) throw new ApiError('validation', 'Videos can be at most 1 minute long.', 422);
+  const id = 'media_' + uid().slice(0, 8);
+  u.pendingMedia = { ...(u.pendingMedia || {}), [id]: { kind, durationSec: b.durationSec } };
+  save();
+  return { mediaId: id, uploadUrl: 'mock://upload', headers: {} };
+});
+on('POST', '/me/media/([^/]+)/complete', async ({ params: [id], body: b }) => {
+  const u = requireMe();
+  const p = u.pendingMedia?.[id];
+  if (!p) throw new ApiError('not_found', 'Upload not found.', 404);
+  const item = { id, kind: p.kind, status: 'approved', durationSec: p.durationSec, createdAt: new Date().toISOString() };
+  if (p.kind === 'image') { item.url = b.previewUrl; item.thumbUrl = b.previewUrl; } else { item.posterUrl = b.posterUrl || ''; if (b.previewUrl) mem.video.set(id, b.previewUrl); }
+  delete u.pendingMedia[id];
+  u.media = [...(u.media || []), item]; save();
+  return { item: mediaView(item) };
+});
+on('DELETE', '/me/media/([^/]+)', async ({ params: [id] }) => {
+  const u = requireMe();
+  u.media = (u.media || []).filter((m) => m.id !== id); mem.video.delete(id); save();
+  return {};
+});
+
+// --- discovery ---
+on('GET', '/discover', async ({ query: q }) => {
+  const u = requireMe();
+  const s = u.settings || DEFAULT_SETTINGS();
+  const d = { ...s.discovery, ...Object.fromEntries(Object.entries(q || {}).filter(([, v]) => v !== undefined && v !== '')) };
+  const swiped = db.swipes[u.id] || {};
+  const blocked = new Set(db.blocks[u.id] || []);
+  const wantRole = d.show === 'opposite' ? (u.role === 'mom' ? 'dad' : 'mom') : d.show === 'all' ? null : d.show;
+  const pool = [...SEEDS, ...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused)];
+  const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && (!wantRole || x.role === wantRole)
+    && (x.age ?? ageFromDob(x.dob)) >= (+d.minAge || 18) && (x.age ?? ageFromDob(x.dob)) <= (+d.maxAge || 99)
+    && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
+  return { items: items.slice(0, 10).map(pub), nextCursor: null };
+});
+
+on('POST', '/swipes', async ({ body: b }) => {
+  const u = requireMe();
+  const target = findById(b.userId);
+  if (!target) throw new ApiError('not_found', 'Profile not found.', 404);
+  db.swipes[u.id] = { ...(db.swipes[u.id] || {}), [target.id]: b.action === 'like' ? 'like' : 'pass' };
+  let match = null;
+  if (b.action === 'like' && target.seed && target.likesBack) {
+    match = { id: 'match_' + uid().slice(0, 8), meId: u.id, otherId: target.id, createdAt: new Date().toISOString() };
+    db.matches.push(match); db.messages[match.id] = [];
+    setTimeout(() => botSay(match.id, `Hello! It is lovely to match with you. How is your day going?`), 3500);
+  }
+  save();
+  return { matched: !!match, match: match ? { id: match.id, user: pub(target) } : null };
+});
+
+// --- matches & chat ---
+function lastOf(id) { const m = db.messages[id] || []; return m[m.length - 1] || null; }
+const msgView = (m) => ({ ...m, audioUrl: m.type === 'voice' ? mem.voice.get(m.id) || '' : undefined });
+function botSay(matchId, text, type = 'text') {
+  const msgs = db.messages[matchId]; const m = db.matches.find((x) => x.id === matchId);
+  if (!msgs || !m) return;
+  const msg = { id: 'msg_' + uid().slice(0, 8), matchId, from: 'them', type, text, createdAt: new Date().toISOString(), read: false };
+  msgs.push(msg); save();
+  bus.emit('message:new', { matchId, message: msgView(msg) });
+}
+const REPLIES = ['That is great to hear! Tell me more about your week.', 'Haha, I like that. What do you enjoy doing with your kids on weekends?', 'Nice! I am free for a voice or video call this weekend if you like.', 'I really appreciate your honesty. What are you looking for?', 'Sounds lovely. Which part of town are you in?'];
+
+on('GET', '/matches', async () => {
+  const u = requireMe();
+  const blocked = new Set(db.blocks[u.id] || []);
+  const items = db.matches.filter((m) => m.meId === u.id && !blocked.has(m.otherId)).map((m) => {
+    const last = lastOf(m.id);
+    return { id: m.id, user: pub(findById(m.otherId)), createdAt: m.createdAt, lastMessage: last && { type: last.type, text: last.text, from: last.from, createdAt: last.createdAt },
+      unread: (db.messages[m.id] || []).filter((x) => x.from === 'them' && !x.read).length };
+  }).sort((a, b) => new Date(b.lastMessage?.createdAt || b.createdAt) - new Date(a.lastMessage?.createdAt || a.createdAt));
+  return { items };
+});
+function ownMatch(u, id) {
+  const m = db.matches.find((x) => x.id === id && x.meId === u.id);
+  if (!m) throw new ApiError('not_found', 'Conversation not found.', 404);
+  return m;
+}
+on('GET', '/matches/([^/]+)/messages', async ({ params: [id] }) => {
+  const u = requireMe(); ownMatch(u, id);
+  return { items: (db.messages[id] || []).slice(-100).map(msgView), nextCursor: null };
+});
+on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
+  const u = requireMe(); ownMatch(u, id);
+  const msg = { id: 'msg_' + uid().slice(0, 8), matchId: id, from: 'me', type: b.type, createdAt: new Date().toISOString(), read: true };
+  if (b.type === 'text') {
+    const t = cleanText(b.text, CONFIG.LIMITS.MESSAGE_MAX);
+    if (!t) throw new ApiError('validation', 'Type a message first.', 422);
+    msg.text = t;
+  } else if (b.type === 'voice') {
+    if (!(b.durationSec >= 1 && b.durationSec <= CONFIG.LIMITS.VOICE_NOTE_MAX_SECONDS + 1)) throw new ApiError('validation', 'Voice notes can be up to 2 minutes.', 422);
+    msg.durationSec = Math.round(b.durationSec);
+    if (b.previewUrl) mem.voice.set(msg.id, b.previewUrl);
+  } else throw new ApiError('validation', 'Only text and voice notes can be sent. Photos and videos cannot be shared in chat.', 422);
+  db.messages[id].push(msg); save();
+  setTimeout(() => botSay(id, msg.type === 'voice' ? 'Lovely to hear your voice! Thanks for the voice note.' : REPLIES[Math.floor(Math.random() * REPLIES.length)]), 2200 + Math.random() * 1800);
+  return { message: msgView(msg) };
+});
+on('POST', '/matches/([^/]+)/voice-uploads', async ({ params: [id], body: b }) => {
+  const u = requireMe(); ownMatch(u, id);
+  if (!String(b.mime).startsWith('audio/')) throw new ApiError('validation', 'Only audio can be uploaded as a voice note.', 422);
+  if (b.size > CONFIG.LIMITS.VOICE_NOTE_MAX_MB * 1024 * 1024) throw new ApiError('validation', 'That voice note is too large.', 422);
+  return { mediaId: 'voice_' + uid().slice(0, 8), uploadUrl: 'mock://upload', headers: {} };
+});
+on('POST', '/matches/([^/]+)/read', async ({ params: [id] }) => {
+  const u = requireMe(); ownMatch(u, id);
+  (db.messages[id] || []).forEach((m) => { m.read = true; }); save();
+  return {};
+});
+on('DELETE', '/matches/([^/]+)', async ({ params: [id] }) => {
+  const u = requireMe(); ownMatch(u, id);
+  db.matches = db.matches.filter((m) => m.id !== id); delete db.messages[id]; save();
+  return {};
+});
+
+// --- calls (fixed 60 seconds) ---
+on('POST', '/matches/([^/]+)/calls', async ({ params: [id], body: b }) => {
+  const u = requireMe(); ownMatch(u, id);
+  if (!['voice', 'video'].includes(b.type)) throw new ApiError('validation', 'Invalid call type.', 422);
+  return { callId: 'call_' + uid().slice(0, 8), type: b.type, maxSeconds: CONFIG.LIMITS.CALL_SECONDS, iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+});
+on('POST', '/calls/([^/]+)/end', async () => ({}));
+
+// --- safety ---
+on('POST', '/reports', async ({ body: b }) => {
+  const u = requireMe();
+  db.reports.push({ by: u.id, userId: b.userId, reason: cleanText(b.reason, 60), details: cleanText(b.details, 500), at: new Date().toISOString() }); save();
+  return { ok: true };
+});
+on('POST', '/blocks', async ({ body: b }) => {
+  const u = requireMe();
+  db.blocks[u.id] = [...new Set([...(db.blocks[u.id] || []), b.userId])]; save();
+  return {};
+});
+on('DELETE', '/blocks/([^/]+)', async ({ params: [id] }) => {
+  const u = requireMe();
+  db.blocks[u.id] = (db.blocks[u.id] || []).filter((x) => x !== id); save();
+  return {};
+});
+on('GET', '/blocks', async () => {
+  const u = requireMe();
+  return { items: (db.blocks[u.id] || []).map(findById).filter(Boolean).map(pub) };
+});
+
+// ---- entry point ------------------------------------------------------------------
+export async function handle(method, path, { body = {}, query = {} } = {}) {
+  await sleep(120 + Math.random() * 160);
+  for (const [m, re, fn] of routes) {
+    if (m !== method) continue;
+    const mt = path.match(re);
+    if (mt) return structuredClone(await fn({ body: body || {}, query: query || {}, params: mt.slice(1).map(decodeURIComponent) }));
+  }
+  throw new ApiError('not_found', 'Not found.', 404);
+}

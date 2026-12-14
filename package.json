@@ -1,0 +1,13 @@
+{
+  "name": "single-mom-dad-frontend",
+  "version": "1.0.0",
+  "description": "Frontend for single mom&dad - a matchmaking community for Nigerian single parents. No runtime dependencies.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "license": "UNLICENSED"
+}

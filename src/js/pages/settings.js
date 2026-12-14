@@ -1,0 +1,85 @@
+import { h, icon, maskEmail, maskPhone, passwordIssues } from '../utils.js';
+import { CONFIG } from '../config.js';
+import { api } from '../api.js';
+import { store } from '../store.js';
+import { signOut } from '../session.js';
+import { NG_STATES } from '../data.js';
+import { toggle, openModal, confirmDialog, field, withBusy, formAlert, toast, friendlyError, applyTheme, avatar } from '../ui.js';
+import { withShell } from '../components/shell.js';
+
+export default function settingsPage({ user }) {
+  let u = user;
+  const s = () => u.settings;
+
+  async function save(patch, okMsg) {
+    try { const r = await api.me.updateSettings(patch); u = r.user; store.set({ user: u }); if (okMsg) toast(okMsg, { type: 'success' }); }
+    catch (e) { toast(friendlyError(e), { type: 'error' }); }
+  }
+
+  const row = (title, desc, control) => h('div', { class: 'setting' }, h('div', { class: 'grow' }, title, desc ? h('small', desc) : null), control);
+  const link = (label, ic, onClick, href) => h(href ? 'a' : 'button', { class: 'list-link', type: href ? null : 'button', href, onClick }, h('span', { class: 'row gap-sm' }, icon(ic, 18), label), icon('chevron', 16));
+  const section = (title, ...kids) => h('div', { class: 'card' }, h('h2', title), ...kids);
+
+  function changePassword() {
+    const cur = field({ label: 'Current password', name: 'current', type: 'password', autocomplete: 'current-password' });
+    const nw = field({ label: 'New password', name: 'new', type: 'password', autocomplete: 'new-password' });
+    const nw2 = field({ label: 'Confirm new password', name: 'new2', type: 'password', autocomplete: 'new-password' });
+    const alert = formAlert();
+    const btn = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, 'Change password');
+    const m = openModal({ title: 'Change password', content: h('form', { novalidate: true, onSubmit: (e) => {
+      e.preventDefault(); alert.hide(); [cur, nw, nw2].forEach((f) => f.setError(''));
+      if (!cur.input.value) { cur.setError('Enter your current password.'); return; }
+      const issues = passwordIssues(nw.input.value, { email: u.email });
+      if (issues.length) { nw.setError(issues.join('. ') + '.'); return; }
+      if (nw.input.value !== nw2.input.value) { nw2.setError('Passwords do not match.'); return; }
+      withBusy(btn, async () => { try { await api.auth.changePassword({ current: cur.input.value, newPassword: nw.input.value }); m.close(); toast('Password changed.', { type: 'success' }); } catch (err) { alert.show(friendlyError(err)); } });
+    } }, alert.el, cur.el, nw.el, nw2.el, btn) });
+  }
+
+  async function blocked() {
+    const body = h('div', null, h('p', { class: 'muted' }, 'Loading…'));
+    openModal({ title: 'Blocked people', content: body });
+    try {
+      const { items } = await api.safety.blocks();
+      body.replaceChildren(...(items.length ? items.map((b) => h('div', { class: 'setting' }, avatar(b, 40), h('div', { class: 'grow' }, b.firstName),
+        h('button', { class: 'btn btn-outline btn-sm', type: 'button', onClick: async (e) => { try { await api.safety.unblock(b.id); e.target.closest('.setting').remove(); toast('Unblocked.', { type: 'success' }); } catch (err) { toast(friendlyError(err), { type: 'error' }); } } }, 'Unblock')))
+        : [h('p', { class: 'muted' }, 'You have not blocked anyone.')]));
+    } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, friendlyError(e))); }
+  }
+
+  function deleteAccount() {
+    const pw = field({ label: 'Your password', name: 'pw', type: 'password', autocomplete: 'current-password' });
+    const confirmTxt = field({ label: 'Type DELETE to confirm', name: 'confirm', autocomplete: 'off' });
+    const alert = formAlert();
+    const btn = h('button', { class: 'btn btn-danger btn-block', type: 'submit' }, 'Delete my account forever');
+    const m = openModal({ title: 'Delete account', content: h('form', { novalidate: true, onSubmit: (e) => {
+      e.preventDefault(); alert.hide();
+      if (confirmTxt.value !== 'DELETE') { confirmTxt.setError('Type DELETE in capital letters.'); return; }
+      if (!pw.input.value) { pw.setError('Enter your password.'); return; }
+      withBusy(btn, async () => { try { await api.auth.deleteAccount({ password: pw.input.value }); m.close(); await signOut({ silent: true }); toast('Your account has been deleted.'); } catch (err) { alert.show(friendlyError(err)); } });
+    } }, h('p', { class: 'muted' }, 'This permanently deletes your profile, photos, videos, matches and messages. This cannot be undone.'), alert.el, pw.el, confirmTxt.el, btn) });
+  }
+
+  const themeSel = h('select', { class: 'input select', 'aria-label': 'Theme', onChange: (e) => applyTheme(e.target.value) },
+    [['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v }, l)));
+  try { themeSel.value = localStorage.getItem('smd_theme') || 'system'; } catch { /* ignore */ }
+  const showSel = h('select', { class: 'input select', 'aria-label': 'Show me', onChange: (e) => save({ discovery: { show: e.target.value } }, 'Saved.') },
+    [['opposite', u.role === 'mom' ? 'Single dads' : 'Single moms'], ['all', 'Everyone'], ['mom', 'Single moms'], ['dad', 'Single dads']].map(([v, l]) => h('option', { value: v }, l)));
+  showSel.value = s().discovery.show;
+  const stateSel = h('select', { class: 'input select', 'aria-label': 'State', onChange: (e) => save({ discovery: { state: e.target.value } }, 'Saved.') }, h('option', { value: '' }, 'All of Nigeria'), NG_STATES.map((x) => h('option', { value: x }, x)));
+  stateSel.value = s().discovery.state || '';
+
+  const content = h('div', null,
+    h('div', { class: 'page-head' }, h('h1', 'Settings')),
+    section('Account', row('Email', maskEmail(u.email)), row('Phone', maskPhone(u.phone)), link('Change password', 'lock', changePassword),
+      link('Log out of all devices', 'logout', async () => { if (await confirmDialog({ title: 'Log out everywhere?', message: 'You will be signed out on every device, including this one.', confirmText: 'Log out everywhere' })) { try { await api.auth.logoutAll(); } catch { /* still sign out here */ } await signOut({ silent: true }); } })),
+    section('Discovery', row('Show me', null, showSel), row('Location', null, stateSel),
+      row('Pause my profile', 'Hide from Discover without deleting anything.', toggle({ checked: s().paused, label: 'Pause my profile', onChange: (v) => save({ paused: v }, v ? 'Profile paused.' : 'Profile visible again.') }))),
+    section('Notifications', [['matches', 'New matches'], ['messages', 'Messages'], ['calls', 'Calls']].map(([k, l]) => row(l, null, toggle({ checked: s().notifications[k], label: l, onChange: (v) => save({ notifications: { [k]: v } }) })))),
+    section('Privacy', row('Hide when I was last active', null, toggle({ checked: s().privacy.hideLastActive, label: 'Hide last active', onChange: (v) => save({ privacy: { hideLastActive: v } }) })), link('Blocked people', 'lock', blocked)),
+    section('Appearance', row('Theme', null, themeSel)),
+    section('Help and safety', link('Safety tips', 'shield', null, '#/safety'), link('Contact support', 'message', null, `mailto:${CONFIG.SUPPORT_EMAIL}`), link('Terms of Use', 'info', null, '#/terms'), link('Privacy Policy', 'info', null, '#/privacy')),
+    h('div', { class: 'stack mt-lg' }, h('button', { class: 'btn btn-outline btn-block', type: 'button', onClick: () => signOut() }, icon('logout', 18), 'Log out'),
+      h('button', { class: 'btn btn-danger-ghost btn-block', type: 'button', onClick: deleteAccount }, icon('trash', 18), 'Delete my account')));
+  return withShell(content, { active: 'settings', title: 'Settings' });
+}
