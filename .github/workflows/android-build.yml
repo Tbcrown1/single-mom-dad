@@ -1,6 +1,8 @@
 name: Android debug build
 
 on:
+  push:
+    branches: [feat/android-capacitor-foundation]
   pull_request:
     paths:
       - 'src/**'
