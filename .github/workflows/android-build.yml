@@ -9,7 +9,7 @@ on:
       - 'public/**'
       - 'index.html'
       - 'package.json'
-      - 'capacitor.config.ts'
+      - 'capacitor.config.json'
       - 'scripts/build-web.mjs'
       - '.github/workflows/android-build.yml'
   workflow_dispatch:
