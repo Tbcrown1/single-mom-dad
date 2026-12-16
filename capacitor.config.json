@@ -1,0 +1,9 @@
+{
+  "appId": "ng.singlemomdad.app",
+  "appName": "Single Mom & Dad",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

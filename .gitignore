@@ -1,8 +1,17 @@
 node_modules/
+www/
+android/.gradle/
+android/local.properties
+android/.idea/
+android/captures/
+android/app/build/
+android/build/
 .DS_Store
 *.log
 .env
 .env.*
 *.zip
+*.jks
+*.keystore
 .vercel/
 .netlify/
