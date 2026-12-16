@@ -61,7 +61,7 @@ The debug APK is for development/testing. A release APK must be signed with a pr
 
 ## Android app identity
 
-The initial application ID is `ng.singlemomdad.app`. Treat this as provisional until the owner confirms the permanent app identity; changing it after public distribution creates a different Android application.
+The initial application ID is `ng.singlemomdad.app`. The owner has approved this as the permanent Android application ID. Changing it after public distribution creates a different Android application.
 
 ## Backend and production gate
 
