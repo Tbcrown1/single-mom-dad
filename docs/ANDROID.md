@@ -7,7 +7,7 @@ This stage adds a Capacitor Android target while preserving the existing HTML, C
 - Capacitor 8.7.1 is pinned consistently across core, Android, and CLI.
 - Node.js 22+ is required by Capacitor 8.
 - `scripts/build-web.mjs` copies only the required app files into `www/`.
-- `capacitor.config.ts` defines the Android application ID and disallows mixed content.
+- `capacitor.config.json` defines the Android application ID and disallows mixed content.
 - The Android GitHub Actions workflow generates the native Android project, runs the existing frontend quality check, and builds a debug APK.
 
 Official platform requirements: https://capacitorjs.com/docs/v8/getting-started/environment-setup
