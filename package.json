@@ -1,13 +1,25 @@
 {
-  "name": "single-mom-dad-frontend",
+  "name": "single-mom-dad",
   "version": "1.0.0",
-  "description": "Frontend for single mom&dad - a matchmaking community for Nigerian single parents. No runtime dependencies.",
+  "description": "Single Mom & Dad — a matchmaking community for Nigerian single parents.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=22" },
   "scripts": {
     "start": "node scripts/serve.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "android:add": "npm run build:web && cap add android",
+    "android:sync": "npm run build:web && cap sync android",
+    "android:open": "cap open android",
+    "android:run": "cap run android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
   },
   "license": "UNLICENSED"
 }
