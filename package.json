@@ -4,7 +4,9 @@
   "description": "Single Mom & Dad — a matchmaking community for Nigerian single parents.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node scripts/serve.mjs",
     "check": "node scripts/check.mjs",
@@ -16,7 +18,6 @@
   },
   "dependencies": {
     "@capacitor/android": "8.7.1",
-    "@capacitor/app": "^8.0.0",
     "@capacitor/core": "8.7.1"
   },
   "devDependencies": {
