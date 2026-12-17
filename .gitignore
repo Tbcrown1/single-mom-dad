@@ -15,3 +15,6 @@ android/build/
 *.keystore
 .vercel/
 .netlify/
+
+# Generated local Android project
+/android/
