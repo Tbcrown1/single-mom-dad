@@ -1,6 +1,4 @@
 // Entry point: routes, boot sequence, global handlers.
-import { Capacitor } from '@capacitor/core';
-import { App } from '@capacitor/app';
 import { CONFIG } from './config.js';
 import { api } from './api.js';
 import { store } from './store.js';
@@ -37,27 +35,9 @@ bus.on('match:new', (d) => toast(`It's a match with ${d?.user?.firstName || 'som
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
 
-async function setupAndroidBackButton() {
-  if (Capacitor.getPlatform() !== 'android') return;
-  await App.addListener('backButton', ({ canGoBack }) => {
-    // Hash navigation is part of the WebView history, so use it to return
-    // to the previous app screen instead of closing the Activity.
-    if (canGoBack) {
-      window.history.back();
-      return;
-    }
-    // At the app's root screen, keep the app available in the background.
-    App.minimizeApp().catch((error) => console.warn('Could not minimize app:', error));
-  });
-}
-
 (async function boot() {
   if (CONFIG.MODE === 'live') await api.csrf().catch(() => {});
   const user = await api.auth.session();
   if (user) signIn(user);
-  // Do not block the first screen while the native listener is registering.
   start();
-  setupAndroidBackButton().catch((error) => {
-    console.warn('Android back-button handler could not be registered:', error);
-  });
 }());
