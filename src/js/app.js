@@ -55,8 +55,9 @@ async function setupAndroidBackButton() {
   if (CONFIG.MODE === 'live') await api.csrf().catch(() => {});
   const user = await api.auth.session();
   if (user) signIn(user);
-  await setupAndroidBackButton().catch((error) => {
+  // Do not block the first screen while the native listener is registering.
+  start();
+  setupAndroidBackButton().catch((error) => {
     console.warn('Android back-button handler could not be registered:', error);
   });
-  start();
 }());
