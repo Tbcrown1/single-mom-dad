@@ -1,9 +1,11 @@
-// Hash router with lazy-loaded pages (each page is its own JS chunk) and guards.
+﻿// Hash router with lazy-loaded pages (each page is its own JS chunk) and guards.
 import { store } from './store.js';
 
 const table = [];
+const routeStack = [];
 let current = null;
 let token = 0;
+let expectedHash = null;
 
 export function route(pattern, loader, opts = {}) {
   const keys = [];
@@ -14,8 +16,30 @@ export function route(pattern, loader, opts = {}) {
 export function navigate(path, { replace = false } = {}) {
   const target = '#' + path;
   if (location.hash === target) return resolve();
+
+  if (!routeStack.length) {
+    routeStack.push(location.hash.slice(1) || '/');
+  }
+
+  if (replace) {
+    routeStack[routeStack.length - 1] = path;
+  } else {
+    routeStack.push(path);
+  }
+
+  expectedHash = target;
   if (replace) location.replace(target);
   else location.hash = target;
+}
+
+/** Called directly by the native Android Back button. */
+function handleAppBack() {
+  if (routeStack.length <= 1) return false;
+
+  routeStack.pop();
+  const previousPath = routeStack[routeStack.length - 1];
+  navigate(previousPath, { replace: true });
+  return true;
 }
 
 /** Only allow same-app paths for ?next= to prevent open redirects. */
@@ -76,7 +100,29 @@ async function resolve() {
   }
 }
 
+function handleHashChange() {
+  const changedHash = location.hash || '#/';
+
+  if (expectedHash === changedHash) {
+    expectedHash = null;
+  } else {
+    const changedPath = changedHash.slice(1) || '/';
+    if (routeStack.length > 1 && routeStack[routeStack.length - 2] === changedPath) {
+      routeStack.pop();
+    } else if (routeStack[routeStack.length - 1] !== changedPath) {
+      routeStack.push(changedPath);
+    }
+  }
+
+  resolve();
+}
+
 export function start() {
-  window.addEventListener('hashchange', resolve);
+  if (!routeStack.length) {
+    routeStack.push(location.hash.slice(1) || '/');
+  }
+
+  window.__smdHandleBack = handleAppBack;
+  window.addEventListener('hashchange', handleHashChange);
   return resolve();
 }

@@ -1,42 +1,52 @@
-// Reapply the native Android Back handler after every Capacitor add/sync.
-// The generated android/ directory is intentionally ignored by Git.
+﻿// Reapply the AndroidX Back dispatcher handler after every Capacitor add/sync.
 import { writeFile } from 'node:fs/promises';
 
 const target = new URL('../android/app/src/main/java/ng/singlemomdad/app/MainActivity.java', import.meta.url);
 
 const source = `package ng.singlemomdad.app;
 
+import android.os.Bundle;
 import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private boolean backPressPending = false;
+
     @Override
-    public void onBackPressed() {
-        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-        if (webView == null) {
-            exitApp();
-            return;
-        }
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-        // Hash-based routes are managed by the web app, not reliably by
-        // WebView.canGoBack(). Ask the router's browser history first.
-        webView.evaluateJavascript(
-            "(function(){var h=window.location.hash||'#/';" +
-            "if(h==='#/'||h==='#'||window.history.length<=1)return false;" +
-            "window.history.back();return true;})()",
-            handled -> {
-                if (!"true".equals(handled)) {
-                    exitApp();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (backPressPending) {
+                    return;
                 }
-            }
-        );
-    }
 
-    private void exitApp() {
-        super.onBackPressed();
+                backPressPending = true;
+
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) {
+                    backPressPending = false;
+                    finish();
+                    return;
+                }
+
+                webView.evaluateJavascript(
+                    "(function(){return window.__smdHandleBack ? window.__smdHandleBack() : false;})()",
+                    handled -> runOnUiThread(() -> {
+                        backPressPending = false;
+                        if (!"true".equals(handled)) {
+                            finish();
+                        }
+                    })
+                );
+            }
+        });
     }
 }
 `;
 
 await writeFile(target, source, 'utf8');
-console.log('Native Android Back handler applied to MainActivity.java.');
+console.log('AndroidX physical Back handler applied to MainActivity.java.');

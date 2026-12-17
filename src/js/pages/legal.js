@@ -1,12 +1,13 @@
-// Terms, Privacy and Safety pages. The legal pages are STARTER TEMPLATES:
+﻿// Terms, Privacy and Safety pages. The legal pages are STARTER TEMPLATES:
 // have a Nigerian lawyer review them (NDPA 2023) before launch. See docs/SECURITY.md.
 import { h, icon } from '../utils.js';
 import { logo } from '../ui.js';
 import { CONFIG } from '../config.js';
+import { navigate } from '../router.js';
 
 function frame(title, ...children) {
   return { title, el: h('div', { class: 'container', style: { 'max-width': '760px' } },
-    h('header', { class: 'site-head' }, logo(), h('button', { class: 'btn btn-ghost', type: 'button', onClick: () => { if (history.length > 1) history.back(); else location.hash = '#/'; } }, icon('back', 18), 'Back')),
+    h('header', { class: 'site-head' }, logo(), h('button', { class: 'btn btn-ghost', type: 'button', onClick: () => navigate('/') }, icon('back', 18), 'Back')),
     h('article', { class: 'legal card' }, h('h1', title), ...children), h('p', { class: 'muted small center mt' }, `Last updated: ${new Date().toLocaleDateString('en-NG', { month: 'long', year: 'numeric' })}`)) };
 }
 
