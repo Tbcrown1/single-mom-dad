@@ -1,5 +1,4 @@
 import { h, icon } from '../utils.js';
-import { logo } from '../ui.js';
 import { CONFIG } from '../config.js';
 
 const FEATURES = [
@@ -25,7 +24,6 @@ export default function welcomePage() {
 
   const el = h('div', null,
     h('div', { class: 'container' },
-      h('header', { class: 'site-head' }, logo(), h('nav', { class: 'row gap-sm' }, h('a', { class: 'btn btn-ghost', href: '#/login' }, 'Log in'), h('a', { class: 'btn btn-primary', href: '#/register' }, 'Join free'))),
       h('section', { class: 'hero' },
         h('div', null,
           h('h1', 'Love again, with someone who ', h('em', 'understands your family.')),
