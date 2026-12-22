@@ -30,8 +30,28 @@ route('/profile', () => import('./pages/profile.js').then((m) => m.default), { a
 route('/settings', () => import('./pages/settings.js').then((m) => m.default), { auth: 'auth' });
 
 bus.on('session-expired', () => { if (store.get('user')) { toast('Your session expired. Please log in again.'); signOut({ silent: true }); } });
-bus.on('call:incoming', async (d) => { (await import('./components/call.js')).handleIncoming(d); });
-bus.on('match:new', (d) => toast(`It's a match with ${d?.user?.firstName || 'someone'}!`, { type: 'success' }));
+function notificationsEnabled(kind) {
+  return store.get('user')?.settings?.notifications?.[kind] !== false;
+}
+
+bus.on('call:incoming', async (d) => {
+  if (!notificationsEnabled('calls')) { await api.calls.end(d.callId, 'notifications_disabled'); return; }
+  (await import('./components/call.js')).handleIncoming(d);
+});
+bus.on('match:new', (d) => {
+  if (notificationsEnabled('matches')) toast(`It's a match with ${d?.user?.firstName || 'someone'}!`, { type: 'success' });
+});
+bus.on('message:new', async ({ matchId }) => {
+  if (!notificationsEnabled('messages')) return;
+  const current = window.location.hash.replace(/^#/, '');
+  if (current === `/chats/${matchId}`) return;
+  let name = 'your match';
+  try {
+    const { items } = await api.matches.list();
+    name = items.find((item) => item.id === matchId)?.user?.firstName || name;
+  } catch { /* Keep the notification useful while offline. */ }
+  toast(`New message from ${name}.`);
+});
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
 
