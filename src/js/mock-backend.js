@@ -91,6 +91,29 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* quota */ }
 }
 
+// Upgrade report records written by earlier mock app versions. Existing users
+// keep their report history when the mock schema gains IDs and lifecycle dates.
+let reportsUpgraded = false;
+db.reports = (db.reports || []).map((report) => {
+  const createdAt = report.createdAt || report.at || new Date().toISOString();
+  const updatedAt = report.updatedAt || report.at || createdAt;
+  const upgraded = {
+    ...report,
+    id: report.id || uid(),
+    createdAt,
+    updatedAt,
+    status: report.status || 'pending',
+    reviewedAt: report.reviewedAt || null,
+    reviewedBy: report.reviewedBy || null,
+    resolution: report.resolution || null,
+  };
+  if (upgraded.id !== report.id || upgraded.createdAt !== report.createdAt ||
+      upgraded.updatedAt !== report.updatedAt || upgraded.reviewedAt !== report.reviewedAt ||
+      upgraded.reviewedBy !== report.reviewedBy || upgraded.resolution !== report.resolution) reportsUpgraded = true;
+  return upgraded;
+});
+if (reportsUpgraded) save();
+
 async function sha(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -560,8 +583,20 @@ on('POST', '/reports', async ({ body: b }) => {
   const allowed = ['Fake profile or scam', 'Asking for money or gifts', 'Not a single parent or not in Nigeria', 'Harassment or abuse', 'Inappropriate photo or video', 'Looks under 18', 'Other'];
   if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
   if (!allowed.includes(reason)) throw new ApiError('validation', 'Choose a valid report reason.', 422);
-  db.reports.push({ by: u.id, userId: target.id, reason, details: cleanText(b.details, 500), at: new Date().toISOString(), status: 'pending' }); save();
-  return { ok: true };
+  const report = {
+    id: uid(), by: u.id, userId: target.id, reason, details: cleanText(b.details, 500),
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    status: 'pending', reviewedAt: null, reviewedBy: null, resolution: null,
+  };
+  db.reports.push(report); save();
+  return { ok: true, reportId: report.id, status: report.status };
+});
+on('GET', '/me/reports', async () => {
+  const u = requireMe();
+  return {
+    items: db.reports.filter((report) => report.by === u.id)
+      .map(({ id, reason, createdAt, status, resolution }) => ({ id, reason, createdAt, status, resolution })),
+  };
 });
 on('POST', '/blocks', async ({ body: b }) => {
   const u = requireMe();

@@ -161,6 +161,7 @@ export const api = {
     block: (userId) => request('POST', '/blocks', { body: { userId } }),
     unblock: (userId) => request('DELETE', `/blocks/${encodeURIComponent(userId)}`),
     blocks: () => request('GET', '/blocks'),
+    myReports: () => request('GET', '/me/reports'),
   },
 
   realtime: { ticket: () => request('POST', '/realtime/ticket') },

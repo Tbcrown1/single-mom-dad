@@ -78,7 +78,19 @@ Message: `{ id, matchId, from:'me'|'them', type, text?, durationSec?, audioUrl?,
 
 ## Safety
 
-`POST /reports { userId, reason, details }`, `POST /blocks { userId }`, `DELETE /blocks/:userId`, `GET /blocks`.
+- `POST /reports { userId, reason, details }` -> `{ ok, reportId, status:'pending' }`. Reports receive an opaque ID, UTC creation/update timestamps, a moderation status, and private review metadata.
+- `GET /me/reports` -> `{ items: [{ id, reason, createdAt, status, resolution }] }`. Returns only the authenticated reporter's own reports; never exposes moderator identity, internal notes, or another member's reports.
+- `POST /blocks { userId }`, `DELETE /blocks/:userId`, `GET /blocks`.
+
+### Staff moderation API (production contract; not implemented by the browser mock)
+
+Staff identities are provisioned out-of-band and authenticate through a separate staff sign-in flow with mandatory MFA. Member registration/login must never accept a staff role, permission, or scope. Staff access tokens carry server-issued scopes such as `moderation:read`, `moderation:decide`, and `audit:read`; the server checks the scope and recent MFA on every request.
+
+- `GET /admin/moderation/reports?status=pending&cursor=` -> paginated queue with report ID, timestamps, reason/details, reporter and subject IDs, and minimal safe profile context.
+- `POST /admin/moderation/reports/:id/decision` with `{ action:'dismiss'|'warn'|'suspend'|'ban'|'remove_media', reason }` -> updated status. Require `moderation:decide`, a non-empty reason, and an idempotency key.
+- `GET /admin/audit?cursor=` -> immutable, append-only staff action history; require `audit:read`.
+
+Every decision must be written to a server-side append-only audit log with actor, scope, target, report, timestamp, reason, and outcome. Enforce least privilege, separation of duties for high-impact actions, rate limits, and retention controls. Never implement staff elevation or moderation authorization in client-side code.
 
 ## Realtime (WebSocket)
 
