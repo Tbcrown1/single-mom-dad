@@ -41,7 +41,8 @@ async function request(method, path, { body, query, auth = true, timeout = 20000
       method, headers, credentials: 'include', cache: 'no-store', signal: ctrl.signal,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
+  } catch (e) {
+    if (e?.name === 'AbortError') throw new ApiError('timeout', 'The request took too long. Please try again.', 408);
     throw new ApiError('network', 'Network problem. Check your connection and try again.', 0);
   } finally {
     clearTimeout(timer);
@@ -71,10 +72,13 @@ function putFile(url, file, headers, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('PUT', url);
+    x.timeout = 5 * 60 * 1000;
     Object.entries(headers || {}).forEach(([k, v]) => x.setRequestHeader(k, v));
     x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
     x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new ApiError('upload_failed', 'Upload failed. Please try again.', x.status)));
     x.onerror = () => reject(new ApiError('network', 'Network problem during upload. Please try again.'));
+    x.ontimeout = () => reject(new ApiError('upload_timeout', 'The upload took too long. Check your connection and try again.', 408));
+    x.onabort = () => reject(new ApiError('upload_aborted', 'The upload was cancelled. Please try again.', 0));
     x.send(file);
   });
 }
