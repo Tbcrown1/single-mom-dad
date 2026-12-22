@@ -15,19 +15,38 @@ export function connect() {
   open();
 }
 
+const incomingEvents = {
+  'message:new': (d) => typeof d?.matchId === 'string' && d.message && typeof d.message.id === 'string',
+  'message:status': (d) => typeof d?.matchId === 'string' && typeof d.messageId === 'string' && ['sent', 'delivered', 'read', 'failed'].includes(d.status),
+  'match:new': (d) => typeof d?.id === 'string' && d.user && typeof d.user.id === 'string',
+  'call:incoming': (d) => typeof d?.callId === 'string' && typeof d.matchId === 'string' && ['voice', 'video'].includes(d.type) && d.peer && typeof d.peer.id === 'string',
+  'call:signal': (d) => typeof d?.callId === 'string' && ['accept', 'decline', 'offer', 'answer', 'ice', 'end'].includes(d.kind),
+  'session-expired': (d) => d === undefined || d === null,
+};
+
 async function open() {
   if (stopped) return;
   try {
     const { ticket } = await api.realtime.ticket(); // short-lived, single-use
-    ws = new WebSocket(`${CONFIG.WS_URL}?ticket=${encodeURIComponent(ticket)}`);
-    ws.onopen = () => { retry = 0; };
-    ws.onmessage = (e) => {
+    // A logout can happen while the ticket request is in flight.
+    if (stopped) return;
+    const socket = new WebSocket(`${CONFIG.WS_URL}?ticket=${encodeURIComponent(ticket)}`);
+    ws = socket;
+    socket.onopen = () => {
+      if (stopped || ws !== socket) { socket.close(); return; }
+      retry = 0;
+    };
+    socket.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
-      if (m && typeof m.type === 'string') bus.emit(m.type, m.data);
+      if (!m || typeof m.type !== 'string' || !incomingEvents[m.type]?.(m.data)) return;
+      bus.emit(m.type, m.data);
     };
-    ws.onclose = schedule;
-    ws.onerror = () => ws.close();
+    socket.onclose = () => {
+      if (ws === socket) ws = null;
+      schedule();
+    };
+    socket.onerror = () => socket.close();
   } catch {
     schedule();
   }
