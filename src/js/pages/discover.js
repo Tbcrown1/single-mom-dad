@@ -86,7 +86,12 @@ export default function discoverPage({ user }) {
     try {
       const r = await api.swipe(u.id, action);
       if (r.matched) celebrate(u, r.match);
-    } catch (e) { toast(friendlyError(e), { type: 'error' }); }
+    } catch (e) {
+      // Do not lose a profile when the network/mock request fails.
+      // Restore it to the front so the user can retry the same decision.
+      if (!queue.some((item) => item.id === u.id)) queue.unshift(u);
+      toast(friendlyError(e), { type: 'error' });
+    }
     setTimeout(() => { busy = false; render(); if (queue.length < 4) fill(); }, 280);
   }
 
