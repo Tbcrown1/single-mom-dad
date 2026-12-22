@@ -44,6 +44,10 @@
 - Minors: you must keep under-18s out. Combine the age gate with moderation and report tools.
 - Photos of children: your Terms should forbid uploading children's photos/videos in profile media (recommended), and moderation should enforce it.
 
+## Continuous security checks
+
+GitHub Actions runs CodeQL security-extended analysis for JavaScript/TypeScript on pull requests, pushes to main, and a weekly schedule. Findings appear in the repository Security tab when code scanning is enabled. This is a static-analysis layer, not a penetration test or runtime intrusion detector. Review findings, assign owners and remediation deadlines, and validate fixes. The hosted operations-console security/vulnerability workflow is specified in `docs/OPERATIONS-CONSOLE.md`.
+
 ## Reporting a vulnerability
 
 Add a `security.txt` at `/.well-known/security.txt` with your security contact once you have a domain.
