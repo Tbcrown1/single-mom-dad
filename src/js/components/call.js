@@ -51,7 +51,7 @@ class CallSession {
     this.root = h('div', { class: `call-overlay calling ${this.type}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': `${this.type === 'video' ? 'Video' : 'Voice'} call with ${this.peer.firstName}` },
       this.remoteVideo, this.remoteAudio, this.localVideo,
       h('div', { class: 'call-center' }, avatar(this.peer, 104), h('h2', this.peer.firstName), this.statusEl, this.timerEl),
-      CONFIG.MODE === 'mock' && video ? h('p', { class: 'sim-note' }, 'Demo mode: the other person\'s live video appears here once connected to your backend.') : null,
+      CONFIG.MODE === 'mock' ? h('p', { class: 'sim-note' }, 'Demo simulation: no live audio or video is connected.') : null,
       h('div', { class: 'call-bar', 'aria-hidden': 'true' }, this.barEl),
       h('p', { class: 'call-note' }, `Calls last exactly ${this.maxSeconds / 60 === 1 ? '1 minute' : this.maxSeconds + ' seconds'}. Never share money details or OTP codes.`),
       this.controls);
@@ -62,10 +62,21 @@ class CallSession {
 
   toggle(kind) {
     const tracks = kind === 'audio' ? this.stream?.getAudioTracks() : this.stream?.getVideoTracks();
-    if (!tracks?.length) return;
-    const on = !tracks[0].enabled;
-    tracks.forEach((t) => { t.enabled = on; });
+    if (tracks?.length) {
+      const on = !tracks[0].enabled;
+      tracks.forEach((t) => { t.enabled = on; });
+      this.paintToggle(kind, on);
+      return;
+    }
+    if (CONFIG.MODE !== 'mock') return;
+    this.mockMediaState ||= { audio: true, video: true };
+    this.mockMediaState[kind] = !this.mockMediaState[kind];
+    this.paintToggle(kind, this.mockMediaState[kind]);
+  }
+
+  paintToggle(kind, on) {
     const btn = kind === 'audio' ? this.micBtn : this.camBtn;
+    if (!btn) return;
     btn.classList.toggle('off', !on);
     btn.setAttribute('aria-pressed', String(!on));
     btn.setAttribute('aria-label', kind === 'audio' ? (on ? 'Mute microphone' : 'Unmute microphone') : (on ? 'Turn camera off' : 'Turn camera on'));
@@ -112,11 +123,16 @@ class CallSession {
   async run() {
     this.buildUi();
     this.offs.push(bus.on('call:signal', this.onSignal));
+    if (CONFIG.MODE === 'mock') {
+      // Demo calls are simulated and never request real camera/microphone permissions.
+      this.statusEl.textContent = this.role === 'caller' ? 'Calling demo profile…' : 'Joining demo call…';
+      await sleep(1800);
+      if (!this.ended) this.goLive();
+      return this.done;
+    }
     try { this.stream = await getMedia(this.type); } catch (e) { this.finish('permission', false, mediaErrorText(e)); return this.done; }
     if (this.localVideo) { this.localVideo.srcObject = this.stream; this.localVideo.play().catch(() => {}); }
     if (this.ended) return this.done;
-
-    if (CONFIG.MODE === 'mock') { await sleep(2400); if (!this.ended) this.goLive(); return this.done; }
 
     try {
       this.setupPc();
@@ -214,7 +230,7 @@ export function handleIncoming(d) {
   let answered = false;
   const timeout = setTimeout(() => decline(), 30000);
   const root = h('div', { class: 'call-overlay calling', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': `Incoming ${d.type} call from ${d.peer.firstName}` },
-    h('div', { class: 'call-center' }, avatar(d.peer, 104), h('h2', d.peer.firstName), h('p', `Incoming ${d.type} call · 1 minute`)),
+    h('div', { class: 'call-center' }, avatar(d.peer, 104), h('h2', d.peer.firstName), h('p', CONFIG.MODE === 'mock' ? `Demo incoming ${d.type} call · 1 minute` : `Incoming ${d.type} call · 1 minute`)),
     h('div', { class: 'call-controls' },
       h('button', { class: 'cbtn end', type: 'button', 'aria-label': 'Decline', onClick: () => decline() }, icon('hangup', 30)),
       h('button', { class: 'cbtn ok', type: 'button', 'aria-label': 'Accept', onClick: () => accept() }, icon(d.type === 'video' ? 'video' : 'phone', 30))));
