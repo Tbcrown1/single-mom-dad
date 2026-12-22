@@ -59,7 +59,9 @@ async function build({ user }, activeId) {
       const mine = m.from === 'me';
       const el = h('div', { class: `bubble ${mine ? 'me' : ''} ${m.status || ''}`, 'data-id': m.id },
         m.type === 'voice' ? voiceBubble(m) : m.text, // plain text node: no HTML, no auto-links
-        h('time', { datetime: m.createdAt }, clockTime(m.createdAt)));
+        h('span', { class: 'bubble-meta' },
+          h('time', { datetime: m.createdAt }, clockTime(m.createdAt)),
+          mine ? h('small', { class: 'delivery-state', 'aria-label': m.status || 'sent' }, ({ sending: 'Sending…', sent: 'Sent', delivered: 'Delivered ✓', read: 'Read ✓✓', failed: 'Not sent · tap to retry' })[m.status] || 'Sent') : null));
       return el;
     }
 
@@ -73,6 +75,18 @@ async function build({ user }, activeId) {
     cleanups.push(bus.on('message:new', ({ matchId, message }) => {
       if (matchId !== activeId) return;
       addMsg(message); api.matches.markRead(activeId).catch(() => {});
+    }));
+    cleanups.push(bus.on('message:status', ({ matchId, messageId, status }) => {
+      if (matchId !== activeId) return;
+      const el = msgsEl.querySelector(`[data-id="${messageId}"]`);
+      if (!el) return;
+      el.classList.remove('sending', 'sent', 'delivered', 'read', 'failed');
+      el.classList.add(status);
+      const state = el.querySelector('.delivery-state');
+      if (state) {
+        state.textContent = ({ sending: 'Sending…', sent: 'Sent', delivered: 'Delivered ✓', read: 'Read ✓✓', failed: 'Not sent · tap to retry' })[status] || status;
+        state.setAttribute('aria-label', status);
+      }
     }));
 
     // header

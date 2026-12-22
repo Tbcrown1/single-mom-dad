@@ -371,9 +371,20 @@ on('POST', '/swipes', async ({ body: b }) => {
 // --- matches & chat ---
 function lastOf(id) { const m = db.messages[id] || []; return m[m.length - 1] || null; }
 const msgView = (m) => ({ ...m, audioUrl: m.type === 'voice' ? mem.voice.get(m.id) || '' : undefined });
+function setMessageStatus(matchId, messageId, status) {
+  const msg = (db.messages[matchId] || []).find((x) => x.id === messageId);
+  if (!msg || msg.from !== 'me' || msg.status === 'failed') return;
+  const order = ['sending', 'sent', 'delivered', 'read'];
+  if (order.indexOf(status) <= order.indexOf(msg.status || 'sent')) return;
+  msg.status = status;
+  save();
+  bus.emit('message:status', { matchId, messageId, status });
+}
 function botSay(matchId, text, type = 'text') {
   const msgs = db.messages[matchId]; const m = db.matches.find((x) => x.id === matchId);
   if (!msgs || !m) return;
+  const outgoing = [...msgs].reverse().find((x) => x.from === 'me' && x.status === 'delivered');
+  if (outgoing) setMessageStatus(matchId, outgoing.id, 'read');
   const msg = { id: 'msg_' + uid().slice(0, 8), matchId, from: 'them', type, text, createdAt: new Date().toISOString(), read: false };
   msgs.push(msg); save();
   bus.emit('message:new', { matchId, message: msgView(msg) });
@@ -397,11 +408,15 @@ function ownMatch(u, id) {
 }
 on('GET', '/matches/([^/]+)/messages', async ({ params: [id] }) => {
   const u = requireMe(); ownMatch(u, id);
-  return { items: (db.messages[id] || []).slice(-100).map(msgView), nextCursor: null };
+  const messages = db.messages[id] || [];
+  // Recover any interrupted mock delivery timer after an app restart.
+  messages.filter((x) => x.from === 'me' && x.status === 'sent').forEach((x) => { x.status = 'delivered'; });
+  save();
+  return { items: messages.slice(-100).map(msgView), nextCursor: null };
 });
 on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
   const u = requireMe(); ownMatch(u, id);
-  const msg = { id: 'msg_' + uid().slice(0, 8), matchId: id, from: 'me', type: b.type, createdAt: new Date().toISOString(), read: true };
+  const msg = { id: String(b.clientId || ('msg_' + uid().slice(0, 8))), matchId: id, from: 'me', type: b.type, createdAt: new Date().toISOString(), status: 'sent' };
   if (b.type === 'text') {
     const t = cleanText(b.text, CONFIG.LIMITS.MESSAGE_MAX);
     if (!t) throw new ApiError('validation', 'Type a message first.', 422);
@@ -412,7 +427,9 @@ on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
     if (b.previewUrl) mem.voice.set(msg.id, b.previewUrl);
   } else throw new ApiError('validation', 'Only text and voice notes can be sent. Photos and videos cannot be shared in chat.', 422);
   db.messages[id].push(msg); save();
-  setTimeout(() => botSay(id, msg.type === 'voice' ? 'Lovely to hear your voice! Thanks for the voice note.' : REPLIES[Math.floor(Math.random() * REPLIES.length)]), 2200 + Math.random() * 1800);
+  setTimeout(() => setMessageStatus(id, msg.id, 'delivered'), 700);
+  setTimeout(() => setMessageStatus(id, msg.id, 'read'), 1900);
+  setTimeout(() => botSay(id, msg.type === 'voice' ? 'Lovely to hear your voice! Thanks for the voice note.' : REPLIES[Math.floor(Math.random() * REPLIES.length)]), 2600 + Math.random() * 900);
   return { message: msgView(msg) };
 });
 on('POST', '/matches/([^/]+)/voice-uploads', async ({ params: [id], body: b }) => {
@@ -423,7 +440,7 @@ on('POST', '/matches/([^/]+)/voice-uploads', async ({ params: [id], body: b }) =
 });
 on('POST', '/matches/([^/]+)/read', async ({ params: [id] }) => {
   const u = requireMe(); ownMatch(u, id);
-  (db.messages[id] || []).forEach((m) => { m.read = true; }); save();
+  (db.messages[id] || []).forEach((m) => { if (m.from === 'them') m.read = true; }); save();
   return {};
 });
 on('DELETE', '/matches/([^/]+)', async ({ params: [id] }) => {
