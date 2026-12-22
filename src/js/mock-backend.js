@@ -7,6 +7,7 @@
 import { CONFIG } from './config.js';
 import { ApiError } from './errors.js';
 import { NG_STATES, INTERESTS } from './data.js';
+import { saveMockBlob, listMockBlobs, deleteMockBlob } from './mock-media-store.js';
 import {
   bus, sleep, uid, normalizeNgPhone, normalizeEmail, isValidEmail, isValidName, ageFromDob,
   passwordIssues, maskEmail, maskPhone, cleanText,
@@ -14,7 +15,39 @@ import {
 
 const KEY = 'smd_mock_db_v1';
 const SESSION_KEY = 'smd_mock_uid';
-const mem = { voice: new Map(), video: new Map() }; // blobs that cannot persist in localStorage
+const mem = { voice: new Map(), video: new Map() };
+let mediaHydrated = false;
+let mediaHydration = null;
+
+function makeObjectUrl(blob) {
+  try { return typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : ''; } catch { return ''; }
+}
+async function hydrateMockMedia() {
+  if (mediaHydrated) return;
+  mediaHydration ||= (async () => {
+    const records = await listMockBlobs();
+    for (const record of records) {
+      if (!['voice', 'video'].includes(record.kind) || !record.blob) continue;
+      const url = makeObjectUrl(record.blob);
+      if (url) mem[record.kind].set(record.id, url);
+    }
+    mediaHydrated = true;
+  })();
+  await mediaHydration;
+}
+async function storeMockBlob(id, kind, blob) {
+  if (!blob) return '';
+  const url = makeObjectUrl(blob);
+  if (url) mem[kind].set(id, url);
+  await saveMockBlob(id, kind, blob);
+  return url;
+}
+async function removeMockBlob(id, kind) {
+  const url = mem[kind].get(id);
+  if (url && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(url);
+  mem[kind].delete(id);
+  await deleteMockBlob(id);
+}
 
 // ---- seed profiles (deterministic) -------------------------------------------
 const BIOS = [
@@ -312,7 +345,7 @@ on('DELETE', '/me', async ({ body: b }) => {
   const userId = u.id;
   const matchIds = new Set(db.matches.filter((m) => m.meId === userId || m.otherId === userId).map((m) => m.id));
   for (const matchId of matchIds) {
-    for (const message of db.messages[matchId] || []) if (message.type === 'voice') mem.voice.delete(message.id);
+    for (const message of db.messages[matchId] || []) if (message.type === 'voice') await removeMockBlob(message.id, 'voice');
     delete db.messages[matchId];
   }
   db.matches = db.matches.filter((m) => m.meId !== userId && m.otherId !== userId);
@@ -325,8 +358,8 @@ on('DELETE', '/me', async ({ body: b }) => {
   for (const [challengeId, challenge] of Object.entries(db.challenges)) {
     if (challenge.userId === userId || challenge.payload?.id === userId) delete db.challenges[challengeId];
   }
-  for (const item of u.media || []) if (item.kind === 'video') mem.video.delete(item.id);
-  for (const id of Object.keys(u.pendingMedia || {})) mem.video.delete(id);
+  for (const item of u.media || []) if (item.kind === 'video') await removeMockBlob(item.id, 'video');
+  for (const id of Object.keys(u.pendingMedia || {})) await removeMockBlob(id, 'video');
   db.users = db.users.filter((x) => x.id !== userId);
   clearSession();
   save();
@@ -353,14 +386,21 @@ on('POST', '/me/media/([^/]+)/complete', async ({ params: [id], body: b }) => {
   const p = u.pendingMedia?.[id];
   if (!p) throw new ApiError('not_found', 'Upload not found.', 404);
   const item = { id, kind: p.kind, status: 'approved', durationSec: p.durationSec, createdAt: new Date().toISOString() };
-  if (p.kind === 'image') { item.url = b.previewUrl; item.thumbUrl = b.previewUrl; } else { item.posterUrl = b.posterUrl || ''; if (b.previewUrl) mem.video.set(id, b.previewUrl); }
+  if (p.kind === 'image') { item.url = b.previewUrl; item.thumbUrl = b.previewUrl; }
+  else {
+    item.posterUrl = b.posterUrl || '';
+    if (b.mockBlob) await storeMockBlob(id, 'video', b.mockBlob);
+    else if (b.previewUrl) mem.video.set(id, b.previewUrl);
+  }
   delete u.pendingMedia[id];
   u.media = [...(u.media || []), item]; save();
   return { item: mediaView(item) };
 });
 on('DELETE', '/me/media/([^/]+)', async ({ params: [id] }) => {
   const u = requireMe();
-  u.media = (u.media || []).filter((m) => m.id !== id); mem.video.delete(id); save();
+  u.media = (u.media || []).filter((m) => m.id !== id);
+  await removeMockBlob(id, 'video');
+  save();
   return {};
 });
 
@@ -476,7 +516,8 @@ on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
   } else if (b.type === 'voice') {
     if (!(b.durationSec >= 1 && b.durationSec <= CONFIG.LIMITS.VOICE_NOTE_MAX_SECONDS + 1)) throw new ApiError('validation', 'Voice notes can be up to 2 minutes.', 422);
     msg.durationSec = Math.round(b.durationSec);
-    if (b.previewUrl) mem.voice.set(msg.id, b.previewUrl);
+    if (b.mockBlob) await storeMockBlob(msg.id, 'voice', b.mockBlob);
+    else if (b.previewUrl) mem.voice.set(msg.id, b.previewUrl);
   } else throw new ApiError('validation', 'Only text and voice notes can be sent. Photos and videos cannot be shared in chat.', 422);
   db.messages[id].push(msg); save();
   setTimeout(() => setMessageStatus(id, msg.id, 'delivered'), 700);
@@ -498,7 +539,7 @@ on('POST', '/matches/([^/]+)/read', async ({ params: [id] }) => {
 on('DELETE', '/matches/([^/]+)', async ({ params: [id] }) => {
   const u = requireMe(); ownMatch(u, id);
   db.matches = db.matches.filter((m) => m.id !== id);
-  for (const message of db.messages[id] || []) if (message.type === 'voice') mem.voice.delete(message.id);
+  for (const message of db.messages[id] || []) if (message.type === 'voice') await removeMockBlob(message.id, 'voice');
   delete db.messages[id]; save();
   return {};
 });
@@ -528,7 +569,10 @@ on('POST', '/blocks', async ({ body: b }) => {
   if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
   db.blocks[u.id] = [...new Set([...(db.blocks[u.id] || []), target.id])];
   const removed = db.matches.filter((m) => (m.meId === u.id && m.otherId === target.id) || (m.meId === target.id && m.otherId === u.id));
-  removed.forEach((m) => { delete db.messages[m.id]; });
+  for (const m of removed) {
+    for (const message of db.messages[m.id] || []) if (message.type === 'voice') await removeMockBlob(message.id, 'voice');
+    delete db.messages[m.id];
+  }
   db.matches = db.matches.filter((m) => !removed.includes(m));
   save();
   return {};
@@ -545,6 +589,7 @@ on('GET', '/blocks', async () => {
 
 // ---- entry point ------------------------------------------------------------------
 export async function handle(method, path, { body = {}, query = {} } = {}) {
+  await hydrateMockMedia();
   await sleep(120 + Math.random() * 160);
   for (const [m, re, fn] of routes) {
     if (m !== method) continue;

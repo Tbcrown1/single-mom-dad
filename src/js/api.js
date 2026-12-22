@@ -90,9 +90,12 @@ async function fakeProgress(onProgress) {
 /** Shared presigned-upload flow: ask API for a URL -> PUT file directly to storage -> tell API it is done. */
 async function uploadViaPresign(initPath, completePath, file, meta, onProgress, completeBody = {}) {
   const init = await request('POST', initPath, { body: { mime: file.type, size: file.size, ...meta } });
-  if (isMock()) await fakeProgress(onProgress);
-  else await putFile(init.uploadUrl, file, init.headers, onProgress);
-  return request('POST', completePath(init.mediaId), { body: completeBody });
+  const completion = { ...completeBody };
+  if (isMock()) {
+    await fakeProgress(onProgress);
+    if (String(file.type || '').startsWith('video/')) completion.mockBlob = file;
+  } else await putFile(init.uploadUrl, file, init.headers, onProgress);
+  return request('POST', completePath(init.mediaId), { body: completion });
 }
 
 export const api = {
@@ -140,7 +143,9 @@ export const api = {
       const init = await request('POST', `/matches/${encodeURIComponent(id)}/voice-uploads`, { body: { mime: file.type, size: file.size, durationSec } });
       if (isMock()) await fakeProgress();
       else await putFile(init.uploadUrl, file, init.headers);
-      return request('POST', `/matches/${encodeURIComponent(id)}/messages`, { body: { type: 'voice', mediaId: init.mediaId, durationSec, previewUrl: isMock() ? previewUrl : undefined } });
+      const body = { type: 'voice', mediaId: init.mediaId, durationSec };
+      if (isMock()) body.mockBlob = blob;
+      return request('POST', `/matches/${encodeURIComponent(id)}/messages`, { body });
     },
     markRead: (id) => request('POST', `/matches/${encodeURIComponent(id)}/read`),
     unmatch: (id) => request('DELETE', `/matches/${encodeURIComponent(id)}`),
