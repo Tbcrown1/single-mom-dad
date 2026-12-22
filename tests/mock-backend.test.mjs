@@ -134,10 +134,10 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
   assert.equal(report.status, 'pending');
   let myReports = await request('GET', '/me/reports');
   assert.equal(myReports.items.some((item) => item.id === report.reportId && item.status === 'pending'), true);
-  sessionStorage.setItem('smd_mock_uid', dad.id);
+  sessionStorage.setItem('smd_mock_uid', mom.id);
   myReports = await request('GET', '/me/reports');
   assert.equal(myReports.items.some((item) => item.id === report.reportId), false);
-  sessionStorage.setItem('smd_mock_uid', mom.id);
+  sessionStorage.setItem('smd_mock_uid', dad.id);
 
   // Account deletion revokes the current mock session and removes linked records.
   await request('POST', '/blocks', { userId: mom.id });
