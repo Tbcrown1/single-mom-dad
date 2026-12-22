@@ -59,6 +59,12 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
     previewUrl: 'https://cdn.example.test/profile.jpg',
   });
   sessionStorage.setItem('smd_mock_uid', dad.id);
+  const dadUpload = await request('POST', '/me/media/uploads', {
+    mime: 'image/jpeg', size: 1024, kind: 'image',
+  });
+  await request('POST', `/me/media/${dadUpload.mediaId}/complete`, {
+    previewUrl: 'https://cdn.example.test/dad-profile.jpg',
+  });
   found = await request('GET', '/discover');
   assert.equal(found.items.some((p) => p.id === mom.id), true);
 
