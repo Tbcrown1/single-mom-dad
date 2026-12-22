@@ -71,6 +71,9 @@ function setSession(userId, remember) {
 function clearSession() { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); }
 
 const findById = (id) => db.users.find((u) => u.id === id) || SEEDS.find((u) => u.id === id);
+function isBlockedBetween(a, b) {
+  return (db.blocks[a] || []).includes(b) || (db.blocks[b] || []).includes(a);
+}
 function me() {
   const id = getSessionUid();
   return db.users.find((u) => u.id === id) || null;
@@ -347,7 +350,7 @@ on('GET', '/discover', async ({ query: q }) => {
   const blocked = new Set(db.blocks[u.id] || []);
   const wantRole = d.show === 'opposite' ? (u.role === 'mom' ? 'dad' : 'mom') : d.show === 'all' ? null : d.show;
   const pool = [...SEEDS, ...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused)];
-  const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && (!wantRole || x.role === wantRole)
+  const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && !isBlockedBetween(u.id, x.id) && (!wantRole || x.role === wantRole)
     && (x.age ?? ageFromDob(x.dob)) >= (+d.minAge || 18) && (x.age ?? ageFromDob(x.dob)) <= (+d.maxAge || 99)
     && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
   return { items: items.slice(0, 10).map(pub), nextCursor: null };
@@ -356,7 +359,9 @@ on('GET', '/discover', async ({ query: q }) => {
 on('POST', '/swipes', async ({ body: b }) => {
   const u = requireMe();
   const target = findById(b.userId);
-  if (!target) throw new ApiError('not_found', 'Profile not found.', 404);
+  if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
+  if (!['like', 'pass'].includes(b.action)) throw new ApiError('validation', 'Choose like or pass.', 422);
+  if (isBlockedBetween(u.id, target.id)) throw new ApiError('not_found', 'Profile not found.', 404);
   db.swipes[u.id] = { ...(db.swipes[u.id] || {}), [target.id]: b.action === 'like' ? 'like' : 'pass' };
   let match = null;
   if (b.action === 'like' && target.seed && target.likesBack) {
@@ -403,8 +408,7 @@ const REPLIES = ['That is great to hear! Tell me more about your week.', 'Haha, 
 
 on('GET', '/matches', async () => {
   const u = requireMe();
-  const blocked = new Set(db.blocks[u.id] || []);
-  const items = db.matches.filter((m) => m.meId === u.id && !blocked.has(m.otherId)).map((m) => {
+  const items = db.matches.filter((m) => m.meId === u.id && !isBlockedBetween(u.id, m.otherId)).map((m) => {
     const last = lastOf(m.id);
     return { id: m.id, user: pub(findById(m.otherId)), createdAt: m.createdAt, lastMessage: last && { type: last.type, text: last.text, from: last.from, createdAt: last.createdAt },
       unread: (db.messages[m.id] || []).filter((x) => x.from === 'them' && !x.read).length };
@@ -413,7 +417,7 @@ on('GET', '/matches', async () => {
 });
 function ownMatch(u, id) {
   const m = db.matches.find((x) => x.id === id && x.meId === u.id);
-  if (!m) throw new ApiError('not_found', 'Conversation not found.', 404);
+  if (!m || isBlockedBetween(u.id, m.otherId)) throw new ApiError('not_found', 'Conversation not found.', 404);
   return m;
 }
 on('GET', '/matches/([^/]+)/messages', async ({ params: [id] }) => {
@@ -470,12 +474,23 @@ on('POST', '/calls/([^/]+)/end', async () => ({}));
 // --- safety ---
 on('POST', '/reports', async ({ body: b }) => {
   const u = requireMe();
-  db.reports.push({ by: u.id, userId: b.userId, reason: cleanText(b.reason, 60), details: cleanText(b.details, 500), at: new Date().toISOString() }); save();
+  const target = findById(b.userId);
+  const reason = cleanText(b.reason, 60);
+  const allowed = ['Fake profile or scam', 'Asking for money or gifts', 'Not a single parent or not in Nigeria', 'Harassment or abuse', 'Inappropriate photo or video', 'Looks under 18', 'Other'];
+  if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
+  if (!allowed.includes(reason)) throw new ApiError('validation', 'Choose a valid report reason.', 422);
+  db.reports.push({ by: u.id, userId: target.id, reason, details: cleanText(b.details, 500), at: new Date().toISOString(), status: 'pending' }); save();
   return { ok: true };
 });
 on('POST', '/blocks', async ({ body: b }) => {
   const u = requireMe();
-  db.blocks[u.id] = [...new Set([...(db.blocks[u.id] || []), b.userId])]; save();
+  const target = findById(b.userId);
+  if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
+  db.blocks[u.id] = [...new Set([...(db.blocks[u.id] || []), target.id])];
+  const removed = db.matches.filter((m) => (m.meId === u.id && m.otherId === target.id) || (m.meId === target.id && m.otherId === u.id));
+  removed.forEach((m) => { delete db.messages[m.id]; });
+  db.matches = db.matches.filter((m) => !removed.includes(m));
+  save();
   return {};
 });
 on('DELETE', '/blocks/([^/]+)', async ({ params: [id] }) => {
