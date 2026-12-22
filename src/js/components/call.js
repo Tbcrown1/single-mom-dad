@@ -62,10 +62,21 @@ class CallSession {
 
   toggle(kind) {
     const tracks = kind === 'audio' ? this.stream?.getAudioTracks() : this.stream?.getVideoTracks();
-    if (!tracks?.length) return;
-    const on = !tracks[0].enabled;
-    tracks.forEach((t) => { t.enabled = on; });
+    if (tracks?.length) {
+      const on = !tracks[0].enabled;
+      tracks.forEach((t) => { t.enabled = on; });
+      this.paintToggle(kind, on);
+      return;
+    }
+    if (CONFIG.MODE !== 'mock') return;
+    this.mockMediaState ||= { audio: true, video: true };
+    this.mockMediaState[kind] = !this.mockMediaState[kind];
+    this.paintToggle(kind, this.mockMediaState[kind]);
+  }
+
+  paintToggle(kind, on) {
     const btn = kind === 'audio' ? this.micBtn : this.camBtn;
+    if (!btn) return;
     btn.classList.toggle('off', !on);
     btn.setAttribute('aria-pressed', String(!on));
     btn.setAttribute('aria-label', kind === 'audio' ? (on ? 'Mute microphone' : 'Unmute microphone') : (on ? 'Turn camera off' : 'Turn camera on'));
@@ -112,11 +123,16 @@ class CallSession {
   async run() {
     this.buildUi();
     this.offs.push(bus.on('call:signal', this.onSignal));
+    if (CONFIG.MODE === 'mock') {
+      // Demo calls are simulated and never request real camera/microphone permissions.
+      this.statusEl.textContent = this.role === 'caller' ? 'Calling demo profile…' : 'Joining demo call…';
+      await sleep(1800);
+      if (!this.ended) this.goLive();
+      return this.done;
+    }
     try { this.stream = await getMedia(this.type); } catch (e) { this.finish('permission', false, mediaErrorText(e)); return this.done; }
     if (this.localVideo) { this.localVideo.srcObject = this.stream; this.localVideo.play().catch(() => {}); }
     if (this.ended) return this.done;
-
-    if (CONFIG.MODE === 'mock') { await sleep(2400); if (!this.ended) this.goLive(); return this.done; }
 
     try {
       this.setupPc();
