@@ -130,4 +130,22 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
     userId: mom.id, reason: 'Fake profile or scam', details: 'Integration test report',
   });
   assert.equal(report.ok, true);
+
+  // Account deletion revokes the current mock session and removes linked records.
+  await request('POST', '/blocks', { userId: mom.id });
+  await request('DELETE', '/me', { password: 'StrongPass1234!' });
+  await assert.rejects(request('GET', '/me'), (error) => error.code === 'unauthorized');
+  sessionStorage.setItem('smd_mock_uid', mom.id);
+  const remainingBlocks = await request('GET', '/blocks');
+  assert.equal(remainingBlocks.items.some((item) => item.id === dad.id), false);
+  const remainingProfiles = await request('GET', '/discover');
+  assert.equal(remainingProfiles.items.some((item) => item.id === dad.id), false);
+
+  // Deleted credentials can be registered again, proving the user record is gone.
+  const recreated = await request('POST', '/auth/register', {
+    role: 'dad', firstName: 'Chidi', lastName: 'Nwosu', email: 'chidi@example.test',
+    phone: '+2348098765432', dob: '1990-01-01', password: 'StrongPass1234!',
+    state: 'Lagos', city: 'Lagos', confirmNigerian: true, confirmSingleParent: true, acceptTerms: true,
+  });
+  assert.ok(recreated.challengeId);
 });

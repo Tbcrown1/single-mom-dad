@@ -32,7 +32,7 @@ export default function settingsPage({ user }) {
       const issues = passwordIssues(nw.input.value, { email: u.email });
       if (issues.length) { nw.setError(issues.join('. ') + '.'); return; }
       if (nw.input.value !== nw2.input.value) { nw2.setError('Passwords do not match.'); return; }
-      withBusy(btn, async () => { try { await api.auth.changePassword({ current: cur.input.value, newPassword: nw.input.value }); m.close(); toast('Password changed.', { type: 'success' }); } catch (err) { alert.show(friendlyError(err)); } });
+      withBusy(btn, async () => { try { await api.auth.changePassword({ current: cur.input.value, newPassword: nw.input.value }); m.close(); toast('Password changed. Please log in again.', { type: 'success' }); await signOut({ silent: true }); } catch (err) { alert.show(friendlyError(err)); } });
     } }, alert.el, cur.el, nw.el, nw2.el, btn) });
   }
 
