@@ -90,7 +90,9 @@ export function mediaManager({ media = [], onChange } = {}) {
   function filledSlot(it) {
     const src = it.kind === 'image' ? it.thumbUrl || it.url : it.posterUrl;
     return h('div', { class: 'slot filled' },
-      src ? h('img', { class: 'm', src, alt: it.kind === 'image' ? 'Your photo' : 'Your video thumbnail', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'muted small' }, 'Video'),
+      src ? (it.kind === 'image'
+        ? h('button', { type: 'button', class: 'slot-preview', 'aria-label': 'View photo', onClick: () => viewPhoto(it) }, h('img', { class: 'm', src, alt: 'Your photo', loading: 'lazy', decoding: 'async' }))
+        : h('img', { class: 'm', src, alt: 'Your video thumbnail', loading: 'lazy', decoding: 'async' })) : h('div', { class: 'muted small' }, 'Video'),
       it.kind === 'video' ? h('button', { type: 'button', class: 'slot-play', 'aria-label': 'Play video', onClick: () => playVideo(it) }, icon('play', 34)) : null,
       it.kind === 'video' && it.durationSec ? h('span', { class: 'slot-dur' }, fmtTime(it.durationSec)) : null,
       it.status && it.status !== 'approved' ? h('span', { class: 'badge warn' }, it.status === 'rejected' ? 'Rejected' : 'In review') : null,
@@ -158,6 +160,10 @@ export function mediaManager({ media = [], onChange } = {}) {
       render(); onChange?.(items);
       toast('Deleted.', { type: 'success' });
     } catch (e) { toast(friendlyError(e), { type: 'error' }); }
+  }
+
+  function viewPhoto(it) {
+    openModal({ title: 'Your photo', className: 'photo-modal', content: h('img', { src: it.url || it.thumbUrl, alt: 'Your profile photo', decoding: 'async' }) });
   }
 
   function playVideo(it) {
