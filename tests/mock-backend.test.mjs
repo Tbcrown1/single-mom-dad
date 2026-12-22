@@ -102,6 +102,7 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
   chats = await request('GET', '/matches');
   assert.equal(chats.items.some((item) => item.id === matchId), false);
 
+  sessionStorage.setItem('smd_mock_uid', dad.id);
   await assert.rejects(
     request('POST', '/swipes', { userId: dad.id, action: 'like' }),
     (error) => error.code === 'conflict',
