@@ -362,25 +362,37 @@ on('POST', '/swipes', async ({ body: b }) => {
   if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
   if (!['like', 'pass'].includes(b.action)) throw new ApiError('validation', 'Choose like or pass.', 422);
   if (isBlockedBetween(u.id, target.id)) throw new ApiError('not_found', 'Profile not found.', 404);
-  db.swipes[u.id] = { ...(db.swipes[u.id] || {}), [target.id]: b.action === 'like' ? 'like' : 'pass' };
+  const prior = db.swipes[u.id] || {};
+  if (Object.prototype.hasOwnProperty.call(prior, target.id)) throw new ApiError('conflict', 'You have already responded to this profile.', 409);
+  if (!target.seed && (!target.onboarded || target.settings?.paused || !approvedMedia(target).some((m) => m.kind === 'image'))) {
+    throw new ApiError('not_found', 'Profile not found.', 404);
+  }
+  db.swipes[u.id] = { ...prior, [target.id]: b.action };
   let match = null;
-  if (b.action === 'like' && target.seed && target.likesBack) {
-    match = { id: 'match_' + uid().slice(0, 8), meId: u.id, otherId: target.id, createdAt: new Date().toISOString() };
-    db.matches.push(match); db.messages[match.id] = [];
-    setTimeout(() => botSay(match.id, `Hello! It is lovely to match with you. How is your day going?`), 3500);
+  if (b.action === 'like' && (target.seed ? target.likesBack : db.swipes[target.id]?.[u.id] === 'like')) {
+    const matchId = 'match_' + uid().slice(0, 8);
+    const createdAt = new Date().toISOString();
+    db.matches.push({ id: matchId, meId: u.id, otherId: target.id, createdAt });
+    if (!target.seed) db.matches.push({ id: matchId, meId: target.id, otherId: u.id, createdAt });
+    db.messages[matchId] = [];
+    if (target.seed) setTimeout(() => botSay(matchId, 'Hello! It is lovely to match with you. How is your day going?'), 3500);
+    match = { id: matchId, user: pub(target) };
+    bus.emit('match:new', { id: matchId, user: pub(target) });
     // One clearly simulated incoming call gives the demo user a way to test
     // accept/decline and the fixed one-minute call screen without a live server.
-    const incomingCallId = 'call_' + uid().slice(0, 8);
-    setTimeout(() => {
-      if (!db.matches.some((x) => x.id === match.id && x.meId === u.id)) return;
-      bus.emit('call:incoming', {
-        callId: incomingCallId, matchId: match.id, type: 'voice',
-        maxSeconds: CONFIG.LIMITS.CALL_SECONDS, peer: pub(target),
-      });
-    }, 12000);
+    if (target.seed) {
+      const incomingCallId = 'call_' + uid().slice(0, 8);
+      setTimeout(() => {
+        if (!db.matches.some((x) => x.id === matchId && x.meId === u.id)) return;
+        bus.emit('call:incoming', {
+          callId: incomingCallId, matchId, type: 'voice',
+          maxSeconds: CONFIG.LIMITS.CALL_SECONDS, peer: pub(target),
+        });
+      }, 12000);
+    }
   }
   save();
-  return { matched: !!match, match: match ? { id: match.id, user: pub(target) } : null };
+  return { matched: !!match, match };
 });
 
 // --- matches & chat ---
@@ -430,7 +442,10 @@ on('GET', '/matches/([^/]+)/messages', async ({ params: [id] }) => {
 });
 on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
   const u = requireMe(); ownMatch(u, id);
-  const msg = { id: String(b.clientId || ('msg_' + uid().slice(0, 8))), matchId: id, from: 'me', type: b.type, createdAt: new Date().toISOString(), status: 'sent' };
+  const clientId = b.clientId ? String(b.clientId).slice(0, 100) : '';
+  const existing = clientId && (db.messages[id] || []).find((x) => x.id === clientId);
+  if (existing) return { message: msgView(existing) };
+  const msg = { id: clientId || ('msg_' + uid().slice(0, 8)), matchId: id, from: 'me', type: b.type, createdAt: new Date().toISOString(), status: 'sent' };
   if (b.type === 'text') {
     const t = cleanText(b.text, CONFIG.LIMITS.MESSAGE_MAX);
     if (!t) throw new ApiError('validation', 'Type a message first.', 422);
@@ -459,7 +474,9 @@ on('POST', '/matches/([^/]+)/read', async ({ params: [id] }) => {
 });
 on('DELETE', '/matches/([^/]+)', async ({ params: [id] }) => {
   const u = requireMe(); ownMatch(u, id);
-  db.matches = db.matches.filter((m) => m.id !== id); delete db.messages[id]; save();
+  db.matches = db.matches.filter((m) => m.id !== id);
+  for (const message of db.messages[id] || []) if (message.type === 'voice') mem.voice.delete(message.id);
+  delete db.messages[id]; save();
   return {};
 });
 
