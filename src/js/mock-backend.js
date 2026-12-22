@@ -363,6 +363,16 @@ on('POST', '/swipes', async ({ body: b }) => {
     match = { id: 'match_' + uid().slice(0, 8), meId: u.id, otherId: target.id, createdAt: new Date().toISOString() };
     db.matches.push(match); db.messages[match.id] = [];
     setTimeout(() => botSay(match.id, `Hello! It is lovely to match with you. How is your day going?`), 3500);
+    // One clearly simulated incoming call gives the demo user a way to test
+    // accept/decline and the fixed one-minute call screen without a live server.
+    const incomingCallId = 'call_' + uid().slice(0, 8);
+    setTimeout(() => {
+      if (!db.matches.some((x) => x.id === match.id && x.meId === u.id)) return;
+      bus.emit('call:incoming', {
+        callId: incomingCallId, matchId: match.id, type: 'voice',
+        maxSeconds: CONFIG.LIMITS.CALL_SECONDS, peer: pub(target),
+      });
+    }, 12000);
   }
   save();
   return { matched: !!match, match: match ? { id: match.id, user: pub(target) } : null };
