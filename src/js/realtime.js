@@ -43,7 +43,8 @@ async function open() {
       bus.emit(m.type, m.data);
     };
     socket.onclose = () => {
-      if (ws === socket) ws = null;
+      if (ws !== socket) return;
+      ws = null;
       schedule();
     };
     socket.onerror = () => socket.close();
