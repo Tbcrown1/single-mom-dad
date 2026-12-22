@@ -13,3 +13,5 @@ jobs:
           node-version: 22
       - name: Syntax and security lint
         run: node scripts/check.mjs
+      - name: Mock backend integration tests
+        run: npm run test:mock
