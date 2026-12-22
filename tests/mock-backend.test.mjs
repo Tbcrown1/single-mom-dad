@@ -115,7 +115,7 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
   );
   sessionStorage.setItem('smd_mock_uid', dad.id);
   await assert.rejects(
-    request('POST', '/blocks', { userId: mom.id }),
+    request('POST', '/blocks', { userId: dad.id }),
     (error) => error.code === 'not_found',
   );
   await assert.rejects(
