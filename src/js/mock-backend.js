@@ -560,8 +560,20 @@ on('POST', '/reports', async ({ body: b }) => {
   const allowed = ['Fake profile or scam', 'Asking for money or gifts', 'Not a single parent or not in Nigeria', 'Harassment or abuse', 'Inappropriate photo or video', 'Looks under 18', 'Other'];
   if (!target || target.id === u.id) throw new ApiError('not_found', 'Profile not found.', 404);
   if (!allowed.includes(reason)) throw new ApiError('validation', 'Choose a valid report reason.', 422);
-  db.reports.push({ by: u.id, userId: target.id, reason, details: cleanText(b.details, 500), at: new Date().toISOString(), status: 'pending' }); save();
-  return { ok: true };
+  const report = {
+    id: uid(), by: u.id, userId: target.id, reason, details: cleanText(b.details, 500),
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    status: 'pending', reviewedAt: null, reviewedBy: null, resolution: null,
+  };
+  db.reports.push(report); save();
+  return { ok: true, reportId: report.id, status: report.status };
+});
+on('GET', '/me/reports', async () => {
+  const u = requireMe();
+  return {
+    items: db.reports.filter((report) => report.by === u.id)
+      .map(({ id, reason, createdAt, status, resolution }) => ({ id, reason, createdAt, status, resolution })),
+  };
 });
 on('POST', '/blocks', async ({ body: b }) => {
   const u = requireMe();
