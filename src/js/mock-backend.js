@@ -349,11 +349,11 @@ on('GET', '/discover', async ({ query: q }) => {
   const swiped = db.swipes[u.id] || {};
   const blocked = new Set(db.blocks[u.id] || []);
   const wantRole = d.show === 'opposite' ? (u.role === 'mom' ? 'dad' : 'mom') : d.show === 'all' ? null : d.show;
-  const pool = [...SEEDS, ...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused && approvedMedia(x).some((m) => m.kind === 'image'))];
+  const pool = [...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused && approvedMedia(x).some((m) => m.kind === 'image')), ...SEEDS];
   const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && !isBlockedBetween(u.id, x.id) && (!wantRole || x.role === wantRole)
     && (x.age ?? ageFromDob(x.dob)) >= (+d.minAge || 18) && (x.age ?? ageFromDob(x.dob)) <= (+d.maxAge || 99)
     && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
-  return { items: items.slice(0, 10).map(pub), nextCursor: null };
+  return { items: items.map(pub), nextCursor: null };
 });
 
 on('POST', '/swipes', async ({ body: b }) => {
