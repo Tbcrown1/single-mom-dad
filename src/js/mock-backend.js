@@ -258,7 +258,9 @@ on('POST', '/auth/password/reset', async ({ body: b }) => {
   const issues = passwordIssues(b.newPassword, { email: user.email });
   if (issues.length) throw new ApiError('validation', issues.join('. '), 422, { password: issues.join('. ') });
   user.salt = uid(); user.hash = await sha(user.salt + b.newPassword); user.lockedUntil = 0; user.failCount = 0;
-  delete db.trusted[user.id]; delete db.challenges[c.id]; save();
+  delete db.trusted[user.id]; delete db.challenges[c.id];
+  if (getSessionUid() === user.id) clearSession();
+  save();
   return { ok: true };
 });
 on('POST', '/auth/recover', async ({ body: b }) => {
@@ -298,15 +300,36 @@ on('POST', '/me/password', async ({ body: b }) => {
   if ((await sha(u.salt + b.current)) !== u.hash) throw new ApiError('invalid_credentials', 'Your current password is incorrect.', 401);
   const issues = passwordIssues(b.newPassword, { email: u.email });
   if (issues.length) throw new ApiError('validation', issues.join('. '), 422);
-  u.salt = uid(); u.hash = await sha(u.salt + b.newPassword); save();
+  u.salt = uid(); u.hash = await sha(u.salt + b.newPassword);
+  delete db.trusted[u.id];
+  clearSession();
+  save();
   return { ok: true };
 });
 on('DELETE', '/me', async ({ body: b }) => {
   const u = requireMe();
   if ((await sha(u.salt + b.password)) !== u.hash) throw new ApiError('invalid_credentials', 'Your password is incorrect.', 401);
-  db.users = db.users.filter((x) => x.id !== u.id);
-  db.matches = db.matches.filter((m) => m.meId !== u.id);
-  clearSession(); save();
+  const userId = u.id;
+  const matchIds = new Set(db.matches.filter((m) => m.meId === userId || m.otherId === userId).map((m) => m.id));
+  for (const matchId of matchIds) {
+    for (const message of db.messages[matchId] || []) if (message.type === 'voice') mem.voice.delete(message.id);
+    delete db.messages[matchId];
+  }
+  db.matches = db.matches.filter((m) => m.meId !== userId && m.otherId !== userId);
+  delete db.swipes[userId];
+  for (const swipes of Object.values(db.swipes)) delete swipes[userId];
+  delete db.blocks[userId];
+  for (const [owner, blocked] of Object.entries(db.blocks)) db.blocks[owner] = blocked.filter((id) => id !== userId);
+  db.reports = db.reports.filter((report) => report.by !== userId && report.userId !== userId);
+  delete db.trusted[userId];
+  for (const [challengeId, challenge] of Object.entries(db.challenges)) {
+    if (challenge.userId === userId || challenge.payload?.id === userId) delete db.challenges[challengeId];
+  }
+  for (const item of u.media || []) if (item.kind === 'video') mem.video.delete(item.id);
+  for (const id of Object.keys(u.pendingMedia || {})) mem.video.delete(id);
+  db.users = db.users.filter((x) => x.id !== userId);
+  clearSession();
+  save();
   return {};
 });
 
