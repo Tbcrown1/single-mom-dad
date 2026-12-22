@@ -71,7 +71,7 @@ The current `src/js/config.js` uses `MODE: 'mock'`. Mock users, OTP, profiles, m
 3. Production configuration and Content Security Policy allow only the approved service origins.
 4. Security, privacy, abuse-prevention, recovery, and Android device tests pass.
 
-See `docs/API.md`, `docs/SECURITY.md`, `docs/DEPLOYMENT.md`, and `docs/ANDROID.md`.
+See `docs/API.md`, `docs/SECURITY.md`, `docs/OPERATIONS-CONSOLE.md`, `docs/DEPLOYMENT.md`, and `docs/ANDROID.md`. The moderation and security operations console is a separate hosted web product, not part of the member app.
 
 ## Android preview and VS Code
 
