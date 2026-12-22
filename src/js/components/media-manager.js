@@ -141,7 +141,7 @@ export function mediaManager({ media = [], onChange } = {}) {
       const u = uploads.get(key); u.label = 'Uploading…'; render();
       const { item } = await api.me.media.upload(upFile, meta, (p) => { u.progress = p; if (u.barEl) u.barEl.style.width = `${Math.round(p * 100)}%`; });
       items.push(item);
-      if (CONFIG.MODE === 'live' && localUrl) { URL.revokeObjectURL(localUrl); localUrl = ''; }
+      if (localUrl) { URL.revokeObjectURL(localUrl); localUrl = ''; }
       toast(kind === 'image' ? 'Photo added.' : 'Video added.', { type: 'success' });
     } catch (e) {
       if (localUrl) URL.revokeObjectURL(localUrl);
