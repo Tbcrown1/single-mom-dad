@@ -85,7 +85,7 @@ Message: `{ id, matchId, from:'me'|'them', type, text?, durationSec?, audioUrl?,
 1. `POST /realtime/ticket` -> `{ ticket }` (single-use, 30 s).
 2. Connect `wss://.../realtime?ticket=...`. Frames are JSON `{ type, data }`.
 
-Server -> client: `message:new {matchId, message}`, `match:new {id,user}`, `call:incoming {callId, type, maxSeconds, iceServers, matchId, peer}`, `call:signal {callId, kind, payload}`.
+Server -> client: `message:new {matchId, message}`, `message:status {matchId, messageId, status}` (`sent | delivered | read | failed`), `match:new {id,user}`, `call:incoming {callId, type, maxSeconds, iceServers, matchId, peer}`, `call:signal {callId, kind, payload}`. The client accepts only these known event types and validates their minimum required fields.
 Client -> server: `call:signal {callId, kind, payload}` where `kind` is `accept | decline | offer | answer | ice | end`.
 
 Validate that every frame's `callId`/`matchId` belongs to the authenticated user.
