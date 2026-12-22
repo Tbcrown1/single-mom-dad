@@ -59,6 +59,12 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
     previewUrl: 'https://cdn.example.test/profile.jpg',
   });
   sessionStorage.setItem('smd_mock_uid', dad.id);
+  const dadUpload = await request('POST', '/me/media/uploads', {
+    mime: 'image/jpeg', size: 1024, kind: 'image',
+  });
+  await request('POST', `/me/media/${dadUpload.mediaId}/complete`, {
+    previewUrl: 'https://cdn.example.test/dad-profile.jpg',
+  });
   found = await request('GET', '/discover');
   assert.equal(found.items.some((p) => p.id === mom.id), true);
 
@@ -74,8 +80,41 @@ test('mock backend enforces discovery photo gate and mutual block/report rules',
   found = await request('GET', '/discover');
   assert.equal(found.items.some((p) => p.id === mom.id), true);
 
+  // Mutual likes between two registered accounts create one shared match for both.
+  sessionStorage.setItem('smd_mock_uid', mom.id);
+  const firstLike = await request('POST', '/swipes', { userId: dad.id, action: 'like' });
+  assert.equal(firstLike.matched, false);
+  sessionStorage.setItem('smd_mock_uid', dad.id);
+  const mutualLike = await request('POST', '/swipes', { userId: mom.id, action: 'like' });
+  assert.equal(mutualLike.matched, true);
+  const matchId = mutualLike.match.id;
+  let chats = await request('GET', '/matches');
+  assert.equal(chats.items.some((item) => item.id === matchId), true);
+  sessionStorage.setItem('smd_mock_uid', mom.id);
+  chats = await request('GET', '/matches');
+  assert.equal(chats.items.some((item) => item.id === matchId), true);
+
+  // Repeating a message with the same clientId is idempotent.
+  sessionStorage.setItem('smd_mock_uid', dad.id);
+  const sent = await request('POST', `/matches/${matchId}/messages`, { type: 'text', text: 'Hello there', clientId: 'retry-safe-message-1' });
+  const retried = await request('POST', `/matches/${matchId}/messages`, { type: 'text', text: 'Hello there', clientId: 'retry-safe-message-1' });
+  assert.equal(retried.message.id, sent.message.id);
+  const messages = await request('GET', `/matches/${matchId}/messages`);
+  assert.equal(messages.items.filter((item) => item.id === sent.message.id).length, 1);
+
+  // Unmatching removes the conversation for both users.
+  await request('DELETE', `/matches/${matchId}`);
+  sessionStorage.setItem('smd_mock_uid', mom.id);
+  chats = await request('GET', '/matches');
+  assert.equal(chats.items.some((item) => item.id === matchId), false);
+
+  sessionStorage.setItem('smd_mock_uid', dad.id);
   await assert.rejects(
-    request('POST', '/blocks', { userId: dad.id }),
+    request('POST', '/swipes', { userId: dad.id, action: 'like' }),
+    (error) => error.code === 'conflict',
+  );
+  await assert.rejects(
+    request('POST', '/blocks', { userId: mom.id }),
     (error) => error.code === 'not_found',
   );
   await assert.rejects(
