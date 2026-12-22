@@ -91,6 +91,29 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* quota */ }
 }
 
+// Upgrade report records written by earlier mock app versions. Existing users
+// keep their report history when the mock schema gains IDs and lifecycle dates.
+let reportsUpgraded = false;
+db.reports = (db.reports || []).map((report) => {
+  const createdAt = report.createdAt || report.at || new Date().toISOString();
+  const updatedAt = report.updatedAt || report.at || createdAt;
+  const upgraded = {
+    ...report,
+    id: report.id || uid(),
+    createdAt,
+    updatedAt,
+    status: report.status || 'pending',
+    reviewedAt: report.reviewedAt || null,
+    reviewedBy: report.reviewedBy || null,
+    resolution: report.resolution || null,
+  };
+  if (upgraded.id !== report.id || upgraded.createdAt !== report.createdAt ||
+      upgraded.updatedAt !== report.updatedAt || upgraded.reviewedAt !== report.reviewedAt ||
+      upgraded.reviewedBy !== report.reviewedBy || upgraded.resolution !== report.resolution) reportsUpgraded = true;
+  return upgraded;
+});
+if (reportsUpgraded) save();
+
 async function sha(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
