@@ -254,13 +254,13 @@ details.faq { background: var(--surface); border: 1px solid var(--line); border-
 .strength { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 8px 0; } .strength i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--primary)); transition: width .5s; }
 .media-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .media-grid.two { grid-template-columns: repeat(2, 1fr); }
 .slot { position: relative; aspect-ratio: 3/4; border-radius: 14px; overflow: hidden; background: var(--surface-2); border: 2px dashed var(--line); display: grid; place-items: center; }
-.slot.filled { border-style: solid; border-color: transparent; } .media-grid.two .slot { aspect-ratio: 4/5; } .slot img.m { width: 100%; height: 100%; object-fit: cover; }
+.slot.filled { border-style: solid; border-color: transparent; } .media-grid.two .slot { aspect-ratio: 4/5; } .slot img.m { width: 100%; height: 100%; object-fit: cover; } .slot-preview { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; } .slot-preview:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .slot-add { width: 100%; height: 100%; border: 0; background: none; display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--primary); font-weight: 600; font-size: .85rem; } .slot-add:hover { background: var(--primary-50); }
 .slot-del { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .6); color: #fff; display: grid; place-items: center; z-index: 2; } .slot-del:hover { background: var(--danger); }
 .slot-play { position: absolute; inset: 0; border: 0; background: rgba(0, 0, 0, .15); color: #fff; display: grid; place-items: center; } .slot-dur { position: absolute; left: 8px; bottom: 8px; background: rgba(0, 0, 0, .65); color: #fff; font-size: .75rem; padding: 2px 8px; border-radius: 999px; }
 .slot-prog { position: absolute; inset: 0; background: rgba(255, 255, 255, .88); display: grid; place-content: center; text-align: center; gap: 8px; padding: 12px; color: #111; font-size: .85rem; } .slot-prog .bar { height: 6px; background: #ddd; border-radius: 3px; overflow: hidden; width: 90px; } .slot-prog .bar i { display: block; height: 100%; background: var(--primary); transition: width .2s; }
 .slot .badge { position: absolute; left: 6px; top: 6px; }
-.video-modal video { width: 100%; max-height: 70vh; border-radius: 14px; background: #000; }
+.video-modal video { width: 100%; max-height: 70vh; border-radius: 14px; background: #000; } .photo-modal img { display: block; width: 100%; max-height: 75vh; object-fit: contain; border-radius: 14px; }
 
 /* settings */
 .setting { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); } .setting:last-child { border-bottom: 0; } .setting .grow small { display: block; color: var(--muted); }
