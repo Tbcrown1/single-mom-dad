@@ -51,7 +51,7 @@ class CallSession {
     this.root = h('div', { class: `call-overlay calling ${this.type}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': `${this.type === 'video' ? 'Video' : 'Voice'} call with ${this.peer.firstName}` },
       this.remoteVideo, this.remoteAudio, this.localVideo,
       h('div', { class: 'call-center' }, avatar(this.peer, 104), h('h2', this.peer.firstName), this.statusEl, this.timerEl),
-      CONFIG.MODE === 'mock' && video ? h('p', { class: 'sim-note' }, 'Demo mode: the other person\'s live video appears here once connected to your backend.') : null,
+      CONFIG.MODE === 'mock' ? h('p', { class: 'sim-note' }, 'Demo simulation: no live audio or video is connected.') : null,
       h('div', { class: 'call-bar', 'aria-hidden': 'true' }, this.barEl),
       h('p', { class: 'call-note' }, `Calls last exactly ${this.maxSeconds / 60 === 1 ? '1 minute' : this.maxSeconds + ' seconds'}. Never share money details or OTP codes.`),
       this.controls);
@@ -230,7 +230,7 @@ export function handleIncoming(d) {
   let answered = false;
   const timeout = setTimeout(() => decline(), 30000);
   const root = h('div', { class: 'call-overlay calling', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': `Incoming ${d.type} call from ${d.peer.firstName}` },
-    h('div', { class: 'call-center' }, avatar(d.peer, 104), h('h2', d.peer.firstName), h('p', `Incoming ${d.type} call · 1 minute`)),
+    h('div', { class: 'call-center' }, avatar(d.peer, 104), h('h2', d.peer.firstName), h('p', CONFIG.MODE === 'mock' ? `Demo incoming ${d.type} call · 1 minute` : `Incoming ${d.type} call · 1 minute`)),
     h('div', { class: 'call-controls' },
       h('button', { class: 'cbtn end', type: 'button', 'aria-label': 'Decline', onClick: () => decline() }, icon('hangup', 30)),
       h('button', { class: 'cbtn ok', type: 'button', 'aria-label': 'Accept', onClick: () => accept() }, icon(d.type === 'video' ? 'video' : 'phone', 30))));
