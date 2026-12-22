@@ -1,5 +1,4 @@
 import { h, icon } from '../utils.js';
-import { logo } from '../ui.js';
 import { CONFIG } from '../config.js';
 
 const FEATURES = [
