@@ -6,6 +6,7 @@ import { signOut } from '../session.js';
 import { NG_STATES } from '../data.js';
 import { toggle, openModal, confirmDialog, field, withBusy, formAlert, toast, friendlyError, applyTheme, avatar } from '../ui.js';
 import { withShell } from '../components/shell.js';
+import { disableBiometricLock, enableBiometricLock, isBiometricLockEnabled, isBiometricPlatform } from '../biometrics.js';
 
 export default function settingsPage({ user }) {
   let u = user;
@@ -43,7 +44,7 @@ export default function settingsPage({ user }) {
       const { items } = await api.safety.blocks();
       body.replaceChildren(...(items.length ? items.map((b) => h('div', { class: 'setting' }, avatar(b, 40), h('div', { class: 'grow' }, b.firstName),
         h('button', { class: 'btn btn-outline btn-sm', type: 'button', onClick: async (e) => { try { await api.safety.unblock(b.id); e.target.closest('.setting').remove(); toast('Unblocked.', { type: 'success' }); } catch (err) { toast(friendlyError(err), { type: 'error' }); } } }, 'Unblock')))
-        : [h('p', { class: 'muted' }, 'You have not blocked anyone.')]));
+        : [h('p', { class: 'muted' }, 'You have not blocked anyone.')])); 
     } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, friendlyError(e))); }
   }
 
@@ -60,6 +61,30 @@ export default function settingsPage({ user }) {
     } }, h('p', { class: 'muted' }, 'This permanently deletes your profile, photos, videos, matches and messages. This cannot be undone.'), alert.el, pw.el, confirmTxt.el, btn) });
   }
 
+  const biometricControl = (() => {
+    if (!isBiometricPlatform()) return null;
+    let control;
+    control = toggle({
+      checked: isBiometricLockEnabled(),
+      label: 'Biometric app lock',
+      onChange: async (enabled) => {
+        if (!enabled) {
+          disableBiometricLock();
+          toast('Biometric app lock disabled.', { type: 'success' });
+          return;
+        }
+        const result = await enableBiometricLock();
+        if (result.enabled) {
+          toast('Biometric app lock enabled. The app will lock when you leave it.', { type: 'success' });
+        } else {
+          control.setAttribute('aria-checked', 'false');
+          toast(result.reason || 'Biometric authentication could not be enabled.', { type: 'error' });
+        }
+      },
+    });
+    return control;
+  })();
+
   const themeSel = h('select', { class: 'input select', 'aria-label': 'Theme', onChange: (e) => applyTheme(e.target.value) },
     [['system', 'Match my device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v }, l)));
   try { themeSel.value = localStorage.getItem('smd_theme') || 'system'; } catch { /* ignore */ }
@@ -73,6 +98,7 @@ export default function settingsPage({ user }) {
     h('div', { class: 'page-head' }, h('h1', 'Settings')),
     section('Account', row('Email', maskEmail(u.email)), row('Phone', maskPhone(u.phone)), link('Change password', 'lock', changePassword),
       link('Log out of all devices', 'logout', async () => { if (await confirmDialog({ title: 'Log out everywhere?', message: 'You will be signed out on every device, including this one.', confirmText: 'Log out everywhere' })) { try { await api.auth.logoutAll(); } catch { /* still sign out here */ } await signOut({ silent: true }); } })),
+    biometricControl ? section('Security', row('Biometric app lock', 'Require your enrolled strong biometric when returning to the app.', biometricControl)) : null,
     section('Discovery', row('Show me', null, showSel), row('Location', null, stateSel),
       row('Pause my profile', 'Hide from Discover without deleting anything.', toggle({ checked: s().paused, label: 'Pause my profile', onChange: (v) => save({ paused: v }, v ? 'Profile paused.' : 'Profile visible again.') }))),
     section('Notifications', [['matches', 'New matches'], ['messages', 'Messages'], ['calls', 'Calls']].map(([k, l]) => row(l, null, toggle({ checked: s().notifications[k], label: l, onChange: (v) => save({ notifications: { [k]: v } }) })))),
