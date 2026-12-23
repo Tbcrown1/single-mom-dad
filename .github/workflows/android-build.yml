@@ -58,6 +58,9 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Apply protected Android Back handler and branded splash resources
+        run: node scripts/patch-android-main.mjs
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
