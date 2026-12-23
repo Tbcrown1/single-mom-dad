@@ -69,7 +69,11 @@ await writeFile(new URL('splash_logo.xml', new URL('drawable/', res)), logo, 'ut
 
 const splash = `<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#FFF7F2" />
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#FFF7F2" />
+        </shape>
+    </item>
     <item android:drawable="@drawable/splash_logo"
         android:width="144dp"
         android:height="144dp"
