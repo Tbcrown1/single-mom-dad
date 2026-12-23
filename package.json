@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node scripts/serve.mjs",
+    "start": "npm run build:web && node scripts/serve.mjs",
     "check": "node scripts/check.mjs",
     "build:web": "node scripts/build-web.mjs",
     "android:add": "npm run build:web && cap add android && node scripts/patch-android-main.mjs",
