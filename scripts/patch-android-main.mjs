@@ -89,7 +89,7 @@ if (!launchStyle.test(styles)) {
   throw new Error('Expected AppTheme.NoActionBarLaunch in styles.xml; refusing to overwrite an unknown Android theme.');
 }
 styles = styles.replace(launchStyle, `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@drawable/smd_splash_background</item>
         <item name="android:windowSplashScreenBackground">#FFF7F2</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
         <item name="android:windowSplashScreenAnimationDuration">250</item>
