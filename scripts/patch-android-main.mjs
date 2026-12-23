@@ -49,6 +49,7 @@ public class MainActivity extends BridgeActivity {
 
 await writeFile(target, source, 'utf8');
 
+// Use a project-specific resource name to avoid the Capacitor plugin's drawable/splash.png.
 // Android 12+ displays a centered system splash icon; older Android versions use
 // the drawable layer-list. Keep the visual asset vector-based and resolution-independent.
 const res = new URL('../android/app/src/main/res/', import.meta.url);
