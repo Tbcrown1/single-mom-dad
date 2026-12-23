@@ -80,7 +80,7 @@ const splash = `<?xml version="1.0" encoding="utf-8"?>
         android:gravity="center" />
 </layer-list>
 `;
-await writeFile(new URL('splash.xml', new URL('drawable/', res)), splash, 'utf8');
+await writeFile(new URL('smd_splash_background.xml', new URL('drawable/', res)), splash, 'utf8');
 
 const stylesPath = new URL('../android/app/src/main/res/values/styles.xml', import.meta.url);
 let styles = await readFile(stylesPath, 'utf8');
