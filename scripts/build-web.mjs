@@ -1,5 +1,7 @@
-// Build the existing static app into Capacitor's isolated web asset directory.
+// Build the static app and bundle Capacitor plugins for the Android WebView.
 import { cp, mkdir, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
 const output = new URL('../www/', import.meta.url);
 await rm(output, { recursive: true, force: true });
@@ -12,4 +14,17 @@ for (const entry of ['index.html', 'src', 'public']) {
   });
 }
 
-console.log('Web assets prepared in www/.');
+await build({
+  entryPoints: [fileURLToPath(new URL('../src/js/app.js', import.meta.url))],
+  bundle: true,
+  splitting: true,
+  format: 'esm',
+  platform: 'browser',
+  target: ['es2022'],
+  outdir: fileURLToPath(new URL('../www/assets/', import.meta.url)),
+  entryNames: 'app',
+  chunkNames: 'chunks/[name]-[hash]',
+  logLevel: 'info',
+});
+
+console.log('Web assets and Capacitor plugin bundles prepared in www/.');
