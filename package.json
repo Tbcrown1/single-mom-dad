@@ -8,7 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node scripts/serve.mjs",
+    "start": "npm run build:web && node scripts/serve.mjs",
     "check": "node scripts/check.mjs",
     "build:web": "node scripts/build-web.mjs",
     "android:add": "npm run build:web && cap add android && node scripts/patch-android-main.mjs",
@@ -18,11 +18,14 @@
     "test:mock": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "10.0.0",
     "@capacitor/android": "8.7.1",
-    "@capacitor/core": "8.7.1"
+    "@capacitor/core": "8.7.1",
+    "@capacitor/splash-screen": "8.0.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.7.1"
+    "@capacitor/cli": "8.7.1",
+    "esbuild": "0.28.2"
   },
   "license": "UNLICENSED"
 }
