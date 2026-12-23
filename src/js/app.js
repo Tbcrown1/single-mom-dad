@@ -4,8 +4,58 @@ import { api } from './api.js';
 import { store } from './store.js';
 import { route, start } from './router.js';
 import { applyTheme, toast } from './ui.js';
-import { bus } from './utils.js';
+import { bus, h, icon } from './utils.js';
 import { signIn, signOut } from './session.js';
+import { authenticateBiometric, isBiometricLockEnabled } from './biometrics.js';
+
+let biometricOverlay = null;
+let biometricBusy = false;
+let backgrounded = false;
+
+function showBiometricLock() {
+  if (biometricOverlay || !store.get('user') || !isBiometricLockEnabled()) return;
+
+  const unlock = h('button', { class: 'btn btn-primary btn-lg btn-block', type: 'button', onClick: async () => {
+    if (biometricBusy) return;
+    biometricBusy = true;
+    unlock.disabled = true;
+    try {
+      await authenticateBiometric();
+      biometricOverlay?.remove();
+      biometricOverlay = null;
+    } catch {
+      toast('Biometric verification was not completed. Try again or log in with your password.', { type: 'error' });
+    } finally {
+      biometricBusy = false;
+      unlock.disabled = false;
+    }
+  } }, icon('fingerprint', 20), 'Unlock with biometrics');
+
+  const logout = h('button', { class: 'btn btn-outline btn-block', type: 'button', onClick: async () => {
+    biometricOverlay?.remove();
+    biometricOverlay = null;
+    await signOut();
+  } }, 'Log out and use password');
+
+  biometricOverlay = h('div', {
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-labelledby': 'biometric-lock-title',
+    style: {
+      position: 'fixed', inset: '0', zIndex: '1200', display: 'grid', 'place-items': 'center',
+      padding: 'max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom))',
+      background: 'var(--bg)', color: 'var(--text)', 'text-align': 'center',
+    },
+  }, h('div', { style: { width: 'min(380px, 100%)' } },
+    h('div', { style: { 'font-size': '48px', color: 'var(--primary)', 'margin-bottom': '18px' } }, icon('fingerprint', 48)),
+    h('h1', { id: 'biometric-lock-title' }, 'App locked'),
+    h('p', { class: 'muted' }, 'Confirm your identity to return to your Single Mom & Dad session.'),
+    unlock,
+    h('p', { class: 'small muted', style: { 'margin-top': '14px' } }, 'If biometrics are unavailable, log out and sign in with your account password.'),
+    logout));
+  document.body.append(biometricOverlay);
+  unlock.focus({ preventScroll: true });
+}
 
 try { applyTheme(localStorage.getItem('smd_theme') || 'system'); } catch { applyTheme('system'); }
 
@@ -29,7 +79,14 @@ route('/chats/:id', () => import('./pages/chats.js').then((m) => m.threadPage), 
 route('/profile', () => import('./pages/profile.js').then((m) => m.default), { auth: 'auth' });
 route('/settings', () => import('./pages/settings.js').then((m) => m.default), { auth: 'auth' });
 
-bus.on('session-expired', () => { if (store.get('user')) { toast('Your session expired. Please log in again.'); signOut({ silent: true }); } });
+bus.on('session-expired', () => {
+  if (store.get('user')) {
+    biometricOverlay?.remove();
+    biometricOverlay = null;
+    toast('Your session expired. Please log in again.');
+    signOut({ silent: true });
+  }
+});
 function notificationsEnabled(kind) {
   return store.get('user')?.settings?.notifications?.[kind] !== false;
 }
@@ -54,10 +111,21 @@ bus.on('message:new', async ({ matchId }) => {
 });
 
 window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    if (store.get('user') && isBiometricLockEnabled()) backgrounded = true;
+    return;
+  }
+  if (backgrounded) {
+    backgrounded = false;
+    showBiometricLock();
+  }
+});
 
 (async function boot() {
   if (CONFIG.MODE === 'live') await api.csrf().catch(() => {});
   const user = await api.auth.session();
   if (user) signIn(user);
   start();
+  if (user && isBiometricLockEnabled()) showBiometricLock();
 }());
