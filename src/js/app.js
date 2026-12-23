@@ -29,7 +29,7 @@ function showBiometricLock() {
       biometricBusy = false;
       unlock.disabled = false;
     }
-  } }, icon('fingerprint', 20), 'Unlock with biometrics');
+  } }, icon('lock', 20), 'Unlock with biometrics');
 
   const logout = h('button', { class: 'btn btn-outline btn-block', type: 'button', onClick: async () => {
     biometricOverlay?.remove();
@@ -47,7 +47,7 @@ function showBiometricLock() {
       background: 'var(--bg)', color: 'var(--text)', 'text-align': 'center',
     },
   }, h('div', { style: { width: 'min(380px, 100%)' } },
-    h('div', { style: { 'font-size': '48px', color: 'var(--primary)', 'margin-bottom': '18px' } }, icon('fingerprint', 48)),
+    h('div', { style: { 'font-size': '48px', color: 'var(--primary)', 'margin-bottom': '18px' } }, icon('lock', 48)),
     h('h1', { id: 'biometric-lock-title' }, 'App locked'),
     h('p', { class: 'muted' }, 'Confirm your identity to return to your Single Mom & Dad session.'),
     unlock,
