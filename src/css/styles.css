@@ -45,8 +45,77 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .grow { flex: 1; min-width: 0; } .center { text-align: center; } .muted { color: var(--muted); } .small { font-size: .875rem; }
 .mt { margin-top: 16px; } .mt-lg { margin-top: 28px; } .mb0 { margin-bottom: 0; } .stack > * + * { margin-top: 16px; }
 .center-screen { min-height: 100vh; display: grid; place-content: center; text-align: center; padding: 24px; gap: 8px; }
-.splash { min-height: 100vh; display: grid; place-items: center; }
-.splash-heart { width: 44px; height: 44px; background: var(--primary); border-radius: 12px; animation: pulse 1.2s ease-in-out infinite; }
+.splash {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: max(32px, env(safe-area-inset-top, 0px)) 24px max(32px, env(safe-area-inset-bottom, 0px));
+  background: #fff7f2;
+  color: #1d2a24;
+  text-align: center;
+}
+.splash-brand { width: 100%; max-width: 440px; }
+.splash-eyebrow {
+  margin: 0 0 28px;
+  color: #0e7c5a;
+  font-size: .68rem;
+  font-weight: 750;
+  letter-spacing: .24em;
+  animation: smdSplashRise .8s .1s both;
+}
+.splash-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: clamp(2.5rem, 11vw, 4.4rem);
+  font-weight: 850;
+  line-height: .99;
+  letter-spacing: -.075em;
+  animation: smdSplashRise .9s .28s both;
+}
+.splash-wordmark-second { color: #0e7c5a; }
+.splash-rule {
+  display: block;
+  width: 54px;
+  height: 3px;
+  margin: 30px auto 24px;
+  border-radius: 3px;
+  background: #f0a22e;
+  transform-origin: center;
+  animation: smdSplashRule .8s .65s both;
+}
+.splash-promise {
+  margin: 0 0 9px;
+  font-size: clamp(1.15rem, 5vw, 1.45rem);
+  font-weight: 800;
+  letter-spacing: .2em;
+  animation: smdSplashRise .8s .82s both;
+}
+.splash-tagline {
+  margin: 0;
+  color: #63726b;
+  font-size: .9rem;
+  letter-spacing: .015em;
+  animation: smdSplashRise .8s 1.02s both;
+}
+@keyframes smdSplashRise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes smdSplashRule {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-brand, .splash-eyebrow, .splash-wordmark,
+  .splash-rule, .splash-promise, .splash-tagline {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+}
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 
 /* logo */

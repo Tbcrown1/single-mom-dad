@@ -1,7 +1,8 @@
-// Reapply the AndroidX Back dispatcher handler and branded launch screen after Capacitor add/sync.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+// Reapply Android Back navigation and approved branding after Capacitor add/sync.
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 const target = new URL('../android/app/src/main/java/ng/singlemomdad/app/MainActivity.java', import.meta.url);
+
 const source = `package ng.singlemomdad.app;
 
 import android.os.Bundle;
@@ -49,52 +50,95 @@ public class MainActivity extends BridgeActivity {
 
 await writeFile(target, source, 'utf8');
 
-// Use a project-specific resource name to avoid the Capacitor plugin's drawable/splash.png.
-// Android 12+ displays a centered system splash icon; older Android versions use
-// the drawable layer-list. Keep the visual asset vector-based and resolution-independent.
 const res = new URL('../android/app/src/main/res/', import.meta.url);
+const branding = new URL('../resources/android-branding/', import.meta.url);
+
+const copyBrandAsset = async (relativePath) => {
+  const sourceFile = new URL(relativePath, branding);
+  const destinationFile = new URL(relativePath, res);
+
+  await mkdir(new URL('.', destinationFile), { recursive: true });
+  await copyFile(sourceFile, destinationFile);
+};
+
+// Restore approved adaptive launcher icon definitions.
+const launcherFiles = [
+  'mipmap-anydpi-v26/ic_launcher.xml',
+  'mipmap-anydpi-v26/ic_launcher_round.xml',
+  'values/ic_launcher_background.xml'
+];
+
+for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+  launcherFiles.push(
+    `mipmap-${density}/ic_launcher.png`,
+    `mipmap-${density}/ic_launcher_foreground.png`,
+    `mipmap-${density}/ic_launcher_round.png`
+  );
+}
+
+for (const file of launcherFiles) {
+  await copyBrandAsset(file);
+}
+
 await mkdir(new URL('drawable/', res), { recursive: true });
-const logo = `<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="288dp"
-    android:height="288dp"
-    android:viewportWidth="288"
-    android:viewportHeight="288">
-    <path android:fillColor="#F26B6B" android:pathData="M144,18A126,126 0,1 0,144 270A126,126 0,1 0,144 18Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M144,215C131,204 82,170 82,127C82,104 99,88 120,88C132,88 141,94 144,105C147,94 156,88 168,88C189,88 206,104 206,127C206,170 157,204 144,215Z"/>
-    <path android:fillColor="#F26B6B" android:pathData="M119,112A10,10 0,1 0,119 132A10,10 0,1 0,119 112Z"/>
-    <path android:fillColor="#F26B6B" android:pathData="M169,112A10,10 0,1 0,169 132A10,10 0,1 0,169 112Z"/>
-</vector>
-`;
-await writeFile(new URL('splash_logo.xml', new URL('drawable/', res)), logo, 'utf8');
+await mkdir(new URL('drawable-nodpi/', res), { recursive: true });
 
 const splash = `<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <solid android:color="#FFF7F2" />
-        </shape>
-    </item>
-    <item android:drawable="@drawable/splash_logo"
-        android:width="144dp"
-        android:height="144dp"
-        android:gravity="center" />
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFF7F2" />
+</shape>
 `;
-await writeFile(new URL('smd_splash_background.xml', new URL('drawable/', res)), splash, 'utf8');
 
+await writeFile(
+  new URL('smd_splash_background.xml', new URL('drawable/', res)),
+  splash,
+  'utf8'
+);
+
+// Transparent icon: Android 12+ shows no splash artwork.
+const systemLogo = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1dp"
+    android:height="1dp"
+    android:viewportWidth="1"
+    android:viewportHeight="1">
+    <path android:fillColor="#00FFFFFF" android:pathData="M0,0h1v1h-1z" />
+</vector>
+`;
+
+await writeFile(
+  new URL('smd_system_splash_logo.xml', new URL('drawable/', res)),
+  systemLogo,
+  'utf8'
+);
+
+// Remove obsolete splash artwork only; launcher assets are untouched.
+for (const file of [
+  new URL('splash_logo.xml', new URL('drawable/', res)),
+  new URL('smd_splash_artwork.png', new URL('drawable-nodpi/', res)),
+  new URL('smd_splash_system.png', new URL('drawable-nodpi/', res))
+]) {
+  await rm(file, { force: true });
+}
 const stylesPath = new URL('../android/app/src/main/res/values/styles.xml', import.meta.url);
 let styles = await readFile(stylesPath, 'utf8');
+
 const launchStyle = /<style name="AppTheme\.NoActionBarLaunch"[^>]*>[\s\S]*?<\/style>/;
+
 if (!launchStyle.test(styles)) {
-  throw new Error('Expected AppTheme.NoActionBarLaunch in styles.xml; refusing to overwrite an unknown Android theme.');
+  throw new Error(
+    'Expected AppTheme.NoActionBarLaunch in styles.xml; refusing to overwrite an unknown Android theme.'
+  );
 }
+
 styles = styles.replace(launchStyle, `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/smd_splash_background</item>
         <item name="android:windowSplashScreenBackground">#FFF7F2</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/smd_system_splash_logo</item>
         <item name="android:windowSplashScreenAnimationDuration">250</item>
     </style>`);
+
 await writeFile(stylesPath, styles, 'utf8');
 
-console.log('AndroidX physical Back handler and branded native splash screen applied.');
+console.log('AndroidX physical Back handler, approved launcher branding, and text-only splash configuration applied.');
