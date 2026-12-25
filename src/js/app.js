@@ -128,7 +128,7 @@ document.addEventListener('visibilitychange', () => {
 async function showBrandSplash() {
   if (Capacitor.isNativePlatform()) await SplashScreen.hide().catch(() => {});
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  await new Promise((done) => setTimeout(done, reduced ? 600 : 2200));
+  await new Promise((done) => setTimeout(done, reduced ? 1500 : 4000));
 }
 
 (async function boot() {
