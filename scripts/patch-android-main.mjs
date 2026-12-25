@@ -50,36 +50,14 @@ public class MainActivity extends BridgeActivity {
 await writeFile(target, source, 'utf8');
 
 // Use a project-specific resource name to avoid the Capacitor plugin's drawable/splash.png.
-// Android 12+ displays a centered system splash icon; older Android versions use
-// the drawable layer-list. Keep the visual asset vector-based and resolution-independent.
+// The native splash is a plain brand-green screen. Android cannot animate text there, so the
+// animated wordmark in index.html takes over as soon as the web app starts.
 const res = new URL('../android/app/src/main/res/', import.meta.url);
 await mkdir(new URL('drawable/', res), { recursive: true });
-const logo = `<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="288dp"
-    android:height="288dp"
-    android:viewportWidth="288"
-    android:viewportHeight="288">
-    <path android:fillColor="#F26B6B" android:pathData="M144,18A126,126 0,1 0,144 270A126,126 0,1 0,144 18Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M144,215C131,204 82,170 82,127C82,104 99,88 120,88C132,88 141,94 144,105C147,94 156,88 168,88C189,88 206,104 206,127C206,170 157,204 144,215Z"/>
-    <path android:fillColor="#F26B6B" android:pathData="M119,112A10,10 0,1 0,119 132A10,10 0,1 0,119 112Z"/>
-    <path android:fillColor="#F26B6B" android:pathData="M169,112A10,10 0,1 0,169 132A10,10 0,1 0,169 112Z"/>
-</vector>
-`;
-await writeFile(new URL('splash_logo.xml', new URL('drawable/', res)), logo, 'utf8');
-
 const splash = `<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <solid android:color="#FFF7F2" />
-        </shape>
-    </item>
-    <item android:drawable="@drawable/splash_logo"
-        android:width="144dp"
-        android:height="144dp"
-        android:gravity="center" />
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#0E7C5A" />
+</shape>
 `;
 await writeFile(new URL('smd_splash_background.xml', new URL('drawable/', res)), splash, 'utf8');
 
@@ -90,10 +68,10 @@ if (!launchStyle.test(styles)) {
   throw new Error('Expected AppTheme.NoActionBarLaunch in styles.xml; refusing to overwrite an unknown Android theme.');
 }
 styles = styles.replace(launchStyle, `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/smd_splash_background</item>
-        <item name="android:windowSplashScreenBackground">#FFF7F2</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
-        <item name="android:windowSplashScreenAnimationDuration">250</item>
+        <item name="android:windowBackground">@drawable/smd_splash_background</item>
+        <item name="windowSplashScreenBackground">#0E7C5A</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>`);
 await writeFile(stylesPath, styles, 'utf8');
 

@@ -1,4 +1,6 @@
 // Entry point: routes, boot sequence, global handlers.
+import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { CONFIG } from './config.js';
 import { api } from './api.js';
 import { store } from './store.js';
@@ -122,9 +124,19 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// Hands over from the native splash to the animated one, and keeps it up long enough to be seen.
+async function showBrandSplash() {
+  if (Capacitor.isNativePlatform()) await SplashScreen.hide().catch(() => {});
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  await new Promise((done) => setTimeout(done, reduced ? 600 : 1800));
+}
+
 (async function boot() {
+  const splashShown = showBrandSplash();
   if (CONFIG.MODE === 'live') await api.csrf().catch(() => {});
-  const user = await api.auth.session();
+  // A failed session check must not leave the app stuck on the splash.
+  const user = await api.auth.session().catch((e) => { console.error(e); return null; });
+  await splashShown;
   if (user) signIn(user);
   start();
   if (user && isBiometricLockEnabled()) showBiometricLock();
