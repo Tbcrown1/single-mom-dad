@@ -19,6 +19,14 @@ function announceDemo(r) {
   if (CONFIG.MODE === 'mock' && r?._demoCode) toast(`Demo mode: your code is ${r._demoCode}`, { duration: 20000 });
 }
 
+/** Alert for a duplicate sign-up, with the two ways back into the account. */
+function showAccountExists(alert, message) {
+  alert.show(message);
+  alert.el.append(h('div', { class: 'auth-links mt' }, h('a', { href: '#/login' }, 'Log in'), h('a', { href: '#/forgot' }, 'Forgot password?')));
+  alert.el.scrollIntoView({ block: 'center' });
+  toast('User already exists.', { type: 'error' });
+}
+
 // ---------------------------------------------------------------- login
 export function loginPage({ query }) {
   const identifier = field({ label: 'Email or phone number', name: 'identifier', autocomplete: 'username', placeholder: 'you@example.com or 0706 000 0000' });
@@ -64,7 +72,8 @@ export function otpPage() {
       toast(p.purpose === 'register' ? 'Phone verified. Welcome!' : 'Welcome back!', { type: 'success' });
       navigate(p.purpose === 'register' || !r.user.onboarded ? '/onboarding' : safeNext(p.next));
     } catch (err) {
-      otp.setError(friendlyError(err));
+      if (err.code === 'account_exists') showAccountExists(alert, err.message);
+      else otp.setError(friendlyError(err));
       if (err.code === 'too_many_attempts' || err.code === 'expired_code') alert.show('Please request a new code.');
       otp.clear();
     } finally { busy = false; }
@@ -213,6 +222,10 @@ export function registerPage() {
         data.password = ''; data.phoneRaw = '';
         announceDemo(r); navigate('/otp');
       } catch (err) {
+        if (err.code === 'account_exists') {
+          showAccountExists(alert, err.message);
+          return;
+        }
         if (err.details) {
           const map = { role: 0, firstName: 1, lastName: 1, dob: 1, phone: 1, email: 1, password: 2, state: 2, confirm: 3 };
           const first = Object.keys(err.details)[0];

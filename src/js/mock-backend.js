@@ -191,6 +191,14 @@ function findByIdentifier(identifier) {
   const phone = normalizeNgPhone(raw);
   return db.users.find((u) => (isValidEmail(email) && u.email === email) || (phone && u.phone === phone));
 }
+// One account per email and per phone number.
+const isTaken = (email, phone) => db.users.some((u) => u.email === email || u.phone === phone);
+// One message for both, so it does not say which of the two matched.
+const accountExists = () => new ApiError('account_exists', 'User already exists. An account with this email or phone number is already registered.', 409);
+// Slows down anyone trying many emails or numbers to find out who is registered.
+const DUPLICATE_LIMIT = 5;
+const DUPLICATE_WINDOW = 15 * 60_000;
+const recentDuplicates = () => (db.duplicateHits || []).filter((t) => Date.now() - t < DUPLICATE_WINDOW);
 const reply = (o) => o;
 const demo = (c) => (CONFIG.MODE === 'mock' ? { _demoCode: c.code } : {});
 
@@ -236,10 +244,15 @@ on('POST', '/auth/register', async ({ body: b }) => {
   if (!b.confirmNigerian || !b.confirmSingleParent || !b.acceptTerms) v.confirm = 'Please accept all the confirmations to continue.';
   if (Object.keys(v).length) throw new ApiError('validation', 'Please fix the highlighted fields.', 422, v);
 
+  if (recentDuplicates().length >= DUPLICATE_LIMIT) throw new ApiError('rate_limited', 'Too many sign-up attempts. Please try again in 15 minutes.', 429);
+  if (isTaken(email, phone)) {
+    db.duplicateHits = [...recentDuplicates(), Date.now()];
+    save();
+    throw accountExists();
+  }
+
   const salt = uid();
-  const exists = db.users.some((u) => u.email === email || u.phone === phone);
   const c = newChallenge('register', {
-    exists, // real backends must NOT reveal this (prevents account enumeration)
     payload: {
       id: 'user_' + uid().slice(0, 8), role: b.role, firstName: cleanText(b.firstName, 40), lastName: cleanText(b.lastName, 40), email, phone, dob: b.dob,
       state: b.state, city: cleanText(b.city, 60), salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '', verified: true,
@@ -255,8 +268,13 @@ on('POST', '/auth/otp/verify', async ({ body: b }) => {
   checkChallenge(b.challengeId, b.code, purpose);
   let user;
   if (purpose === 'register') {
-    if (c.exists) throw new ApiError('invalid_code', 'That code is not valid. Request a new one.', 400);
     user = c.payload;
+    // Checked again here: another sign-up may have finished since the code was sent.
+    if (isTaken(user.email, user.phone)) {
+      delete db.challenges[c.id];
+      save();
+      throw accountExists();
+    }
     db.users.push(user);
   } else {
     user = db.users.find((u) => u.id === c.userId);

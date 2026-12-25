@@ -101,3 +101,8 @@ Server -> client: `message:new {matchId, message}`, `message:status {matchId, me
 Client -> server: `call:signal {callId, kind, payload}` where `kind` is `accept | decline | offer | answer | ice | end`.
 
 Validate that every frame's `callId`/`matchId` belongs to the authenticated user.
+
+## One account per email and phone number
+- Put `UNIQUE` constraints on the normalised email (trimmed, lower case) and phone (`+234...`) columns. An application check alone does not stop two requests arriving together.
+- `POST /auth/register` and `POST /auth/otp/verify` answer `409 account_exists` with the message "User already exists. An account with this email or phone number is already registered." Do not say which of the two matched, and return no account data.
+- Because this reveals that an account exists, require CAPTCHA on registration and limit attempts per IP and device (`429`). Do not rely on the browser for either.
