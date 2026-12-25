@@ -357,3 +357,22 @@ details.faq { background: var(--surface); border: 1px solid var(--line); border-
 /* polish */
 .logo, .btn { white-space: nowrap; } .tip svg, .toast svg, .badge svg { flex: none; }
 @media (max-width: 420px) { .site-head .btn { min-height: 40px; padding: 0 16px; } .logo { font-size: 1.05rem; } }
+
+/* phone sizing: keeps type and tall blocks in proportion on small screens */
+@media (max-width: 430px) {
+  h1 { font-size: 1.6rem; }
+  .hero { gap: 24px; padding: 16px 0 40px; }
+  .hero h1 { font-size: 1.85rem; }
+  .hero p.lead { font-size: 1rem; }
+  .hero-art { height: 300px; }
+  .hero-card { width: 46%; }
+  .hero-card .pic { height: 140px; font-size: 3rem; }
+  .section { padding: 40px 0; }
+  .auth-card { padding: 22px 18px; }
+  .auth-card h1 { font-size: 1.45rem; }
+  .btn-lg { min-height: 50px; padding: 0 22px; font-size: 1rem; }
+}
+/* the Discover card shrinks so its buttons stay above the bottom bar */
+@media (max-width: 899px) {
+  .deck { height: clamp(300px, calc(100vh - 296px), 600px); height: clamp(300px, calc(100dvh - 296px), 600px); min-height: 0; }
+}

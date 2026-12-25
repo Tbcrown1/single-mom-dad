@@ -139,6 +139,23 @@ styles = styles.replace(launchStyle, `<style name="AppTheme.NoActionBarLaunch" p
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>`);
 
+// The status and navigation bar areas take the app's page colour, in light and dark.
+const appStyle = /(<style name="AppTheme\.NoActionBar"[^>]*>)/;
+if (!appStyle.test(styles)) {
+  throw new Error('Expected AppTheme.NoActionBar in styles.xml.');
+}
+if (!styles.includes('@color/smd_window_background')) {
+  styles = styles.replace(appStyle, '$1\n        <item name="android:windowBackground">@color/smd_window_background</item>');
+}
+for (const [folder, colour] of [['values', '#FBF8F3'], ['values-night', '#101713']]) {
+  await mkdir(new URL(`${folder}/`, res), { recursive: true });
+  await writeFile(
+    new URL(`${folder}/smd_colors.xml`, res),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="smd_window_background">${colour}</color>\n</resources>\n`,
+    'utf8'
+  );
+}
+
 await writeFile(stylesPath, styles, 'utf8');
 
 console.log('AndroidX physical Back handler, approved launcher branding, and text-only splash configuration applied.');
