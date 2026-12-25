@@ -12,6 +12,7 @@
       "launchAutoHide": true,
       "launchFadeOutDuration": 250,
       "backgroundColor": "#FFF7F2",
+      "androidSplashResourceName": "smd_splash_background",
       "androidScaleType": "CENTER_INSIDE",
       "showSpinner": false
     }

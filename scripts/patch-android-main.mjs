@@ -133,10 +133,10 @@ if (!launchStyle.test(styles)) {
 }
 
 styles = styles.replace(launchStyle, `<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/smd_splash_background</item>
-        <item name="android:windowSplashScreenBackground">#FFF7F2</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/smd_system_splash_logo</item>
-        <item name="android:windowSplashScreenAnimationDuration">250</item>
+        <item name="android:windowBackground">@drawable/smd_splash_background</item>
+        <item name="windowSplashScreenBackground">#FFF7F2</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/smd_system_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>`);
 
 await writeFile(stylesPath, styles, 'utf8');
