@@ -1,4 +1,4 @@
-// Discover: swipe deck (drag, buttons or arrow keys), filters, match celebration.
+// Discover: today's picks, the swipe deck (online members first), and people who like you.
 import { h, icon, initials, hashHue } from '../utils.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
@@ -7,42 +7,90 @@ import { ROLE_LABEL, NG_STATES } from '../data.js';
 import { openModal, toast, avatar, selectField, emptyState, friendlyError, withBusy } from '../ui.js';
 import { withShell } from '../components/shell.js';
 import { openProfile } from '../components/profile-sheet.js';
+import { presenceLabel } from '../components/presence.js';
+import { dataSaver } from '../prefs.js';
+import { t } from '../i18n.js';
 
 export default function discoverPage({ user }) {
+  let tab = 'browse';
   let queue = [];
+  let cursor = null;
   let loading = false;
   let exhausted = false;
   let busy = false;
   let filters = {};
+  let generation = 0; // drops answers that arrive after the tab or filters changed
   const deck = h('div', { class: 'deck', 'aria-live': 'polite' });
   const actions = h('div', { class: 'deck-actions' });
+  const likesList = h('div', { class: 'likes-grid', hidden: true });
+  const hint = h('p', { class: 'center muted small' });
   const hasPhoto = (user.media || []).some((m) => m.kind === 'image');
 
   async function fill() {
-    if (loading || exhausted) return;
+    if (loading || exhausted || tab === 'likes') return;
     loading = true;
+    const mine = generation;
     try {
-      const { items } = await api.discover.list(filters);
+      const r = tab === 'today' ? await api.discover.daily() : await api.discover.list({ ...filters, ...(cursor ? { cursor } : {}) });
+      if (mine !== generation) return;
       const seen = new Set(queue.map((q) => q.id));
-      const fresh = items.filter((i) => !seen.has(i.id));
+      const fresh = r.items.filter((i) => !seen.has(i.id));
       queue.push(...fresh);
-      if (!fresh.length) exhausted = true;
-    } catch (e) { toast(friendlyError(e), { type: 'error' }); exhausted = true; }
+      cursor = r.nextCursor || null;
+      if (tab === 'today' || !cursor) exhausted = true;
+    } catch (e) {
+      if (mine !== generation) return;
+      toast(friendlyError(e), { type: 'error' }); exhausted = true;
+    }
     loading = false;
     render();
+  }
+
+  function reload() {
+    generation += 1;
+    queue = []; cursor = null; exhausted = false; loading = false;
+    render();
+    if (tab === 'likes') loadLikes(); else fill();
+  }
+
+  async function loadLikes() {
+    const mine = generation;
+    likesList.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
+    try {
+      const { items } = await api.discover.likes();
+      if (mine !== generation) return;
+      likesList.replaceChildren(...(items.length ? items.map((u) => h('button', { class: 'like-tile', type: 'button', onClick: () => openLiker(u) },
+        avatar(u, 72), h('b', `${u.firstName}, ${u.age}`), h('small', { class: 'muted' }, u.state), presenceLabel(u)))
+        : [emptyState({ iconName: 'heart', title: 'No likes waiting', text: 'When someone likes you, you can answer them here.' })]));
+    } catch (e) { likesList.replaceChildren(h('p', { class: 'muted' }, friendlyError(e))); }
+  }
+
+  function openLiker(u) {
+    const answer = async (action) => {
+      try {
+        const r = await api.swipe(u.id, action);
+        if (r.matched) celebrate(u, r.match);
+        loadLikes();
+      } catch (e) { toast(friendlyError(e), { type: 'error' }); }
+    };
+    openProfile(u, { actions: { onLike: () => answer('like'), onPass: () => answer('pass') }, onBlocked: loadLikes });
   }
 
   function cardEl(u, isNext) {
     const photo = u.photoUrl;
     const hiddenNote = u.photosHidden ? h('p', { class: 'small muted mb0' }, 'Photos stay private until you both like each other.') : null;
     const mediaCount = (u.media || []).length;
-    const el = h('article', { class: `swipe-card ${isNext ? 'is-next' : ''}`, tabindex: isNext ? '-1' : '0', 'aria-label': `${u.firstName}, ${u.age}. ${ROLE_LABEL[u.role]}. Use left arrow to pass, right arrow to like.` },
+    const match = u.compatibility;
+    const el = h('article', { class: `swipe-card ${isNext ? 'is-next' : ''}`, tabindex: isNext ? '-1' : '0', 'aria-label': `${u.firstName}, ${u.age}. ${ROLE_LABEL[u.role]}. ${u.presence?.online ? 'Online. ' : ''}Use left arrow to pass, right arrow to like.` },
       h('div', { class: 'sc-media' },
-        photo ? h('img', { class: 'cover', src: photo, alt: `Photo of ${u.firstName}`, draggable: 'false', decoding: 'async' }) : h('div', { class: 'avatar-big', style: { '--hue': hashHue(u.id) } }, initials(u.firstName)),
+        photo && !(isNext && dataSaver()) ? h('img', { class: 'cover', src: photo, alt: `Photo of ${u.firstName}`, draggable: 'false', decoding: 'async' }) : h('div', { class: 'avatar-big', style: { '--hue': hashHue(u.id) } }, initials(u.firstName)),
         mediaCount ? h('span', { class: 'sc-count' }, icon('image', 14), mediaCount) : null,
         h('span', { class: 'stamp like' }, 'LIKE'), h('span', { class: 'stamp pass' }, 'PASS')),
       h('div', { class: 'sc-info' },
-        h('div', { class: 'row between' }, h('h2', `${u.firstName}, ${u.age}`), u.verified ? h('span', { class: 'badge', title: 'Verified' }, icon('verified', 14), 'Verified') : null),
+        h('div', { class: 'row between' }, h('h2', `${u.firstName}, ${u.age}`),
+          u.verified ? h('span', { class: 'badge', title: 'Identity verified' }, icon('verified', 14), 'Verified') : u.phoneVerified ? h('span', { class: 'badge soft', title: 'Phone number confirmed. Identity not checked.' }, icon('check', 14), 'Phone verified') : null),
+        h('div', { class: 'row between wrap gap-sm' }, presenceLabel(u), match && match.score >= 50 ? h('span', { class: 'match-score', title: match.shared.join('. ') }, `${match.score}% match`) : null),
+        match?.shared.length ? h('p', { class: 'small match-why' }, match.shared.join(' · ')) : null,
         hiddenNote, h('div', { class: 'sc-meta' }, h('span', { class: `badge ${u.role}` }, ROLE_LABEL[u.role]), h('span', icon('pin', 14), [u.city, u.state].filter(Boolean).join(', ')), u.kids ? h('span', icon('users', 14), `${u.kids} ${u.kids > 1 ? 'children' : 'child'}`) : null),
         u.bio ? h('p', { class: 'sc-bio' }, u.bio) : null,
         u.interests?.length ? h('div', { class: 'chips' }, u.interests.slice(0, 3).map((i) => h('span', { class: 'chip chip-static' }, i))) : null));
@@ -96,8 +144,19 @@ export default function discoverPage({ user }) {
     setTimeout(() => { busy = false; render(); if (queue.length < 4) fill(); }, 280);
   }
 
+  async function undo() {
+    if (busy) return;
+    busy = true;
+    try {
+      const { user: back } = await api.undoPass();
+      queue = [back, ...queue.filter((q) => q.id !== back.id)];
+      render();
+    } catch (e) { toast(friendlyError(e)); }
+    busy = false;
+  }
+
   function celebrate(u, match) {
-    const confetti = Array.from({ length: 18 }, (_, i) => h('span', { class: 'confetti', style: { left: `${(i * 37) % 100}%`, 'animation-delay': `${(i % 6) * 0.15}s` } }, icon('heart', 16)));
+    const confetti = dataSaver() ? [] : Array.from({ length: 18 }, (_, i) => h('span', { class: 'confetti', style: { left: `${(i * 37) % 100}%`, 'animation-delay': `${(i % 6) * 0.15}s` } }, icon('heart', 16)));
     const m = openModal({ dismissible: true, content: h('div', { class: 'match-pop' }, ...confetti,
       h('h2', "It's a match!"), h('p', { class: 'muted' }, `You and ${u.firstName} liked each other.`),
       h('div', { class: 'match-pair' }, avatar(user, 84), avatar(u, 84)),
@@ -105,16 +164,27 @@ export default function discoverPage({ user }) {
         h('button', { class: 'btn btn-ghost btn-block', type: 'button', onClick: () => m.close() }, 'Keep browsing'))) });
   }
 
+  function emptyDeck() {
+    if (tab === 'today') {
+      return emptyState({ iconName: 'heart', title: "That's today's picks", text: 'New picks arrive tomorrow. You can keep looking around meanwhile.', action: h('button', { class: 'btn btn-primary', type: 'button', onClick: () => setTab('browse') }, t('Browse')) });
+    }
+    return emptyState({ iconName: 'heart', title: 'You are all caught up', text: 'No more profiles match your filters right now. Widen your filters or check back soon.', action: h('button', { class: 'btn btn-primary', type: 'button', onClick: openFilters }, 'Change filters') });
+  }
+
   function render() {
+    const likes = tab === 'likes';
+    deck.hidden = likes; likesList.hidden = !likes; hint.hidden = likes;
+    hint.textContent = tab === 'today' ? 'A few good matches for today.' : 'People online now come first.';
     deck.replaceChildren();
-    if (!hasPhoto && !queue.length && !loading) { /* still allow browsing */ }
-    if (!queue.length) {
-      deck.replaceChildren(loading ? h('div', { class: 'skeleton', style: { height: '100%', 'border-radius': '26px' } })
-        : emptyState({ iconName: 'heart', title: 'You are all caught up', text: 'No more profiles match your filters right now. Widen your filters or check back soon.', action: h('button', { class: 'btn btn-primary', type: 'button', onClick: openFilters }, 'Change filters') }));
-      actions.hidden = true;
+    if (likes || !queue.length) {
+      if (!likes) deck.replaceChildren(loading || !exhausted ? h('div', { class: 'skeleton', style: { height: '100%', 'border-radius': '26px' } }) : emptyDeck());
+      actions.hidden = likes;
+      // Keep undo reachable after passing the last card.
+      actions.classList.toggle('only-undo', !likes);
       return;
     }
     actions.hidden = false;
+    actions.classList.remove('only-undo');
     if (queue[1]) deck.append(cardEl(queue[1], true));
     deck.append(cardEl(queue[0], false));
   }
@@ -133,25 +203,35 @@ export default function discoverPage({ user }) {
       if (+minAge.value > +maxAge.value) { maxAge.setError('Max age must be above min age.'); return; }
       filters = { show: show.value, minAge: minAge.value, maxAge: maxAge.value, state: state.value, kids: kids.value };
       try { const r = await api.me.updateSettings({ discovery: { show: show.value, minAge: +minAge.value, maxAge: +maxAge.value, state: state.value } }); store.set({ user: r.user }); } catch { /* filters still apply this session */ }
-      queue = []; exhausted = false; m.close(); render(); fill();
+      m.close(); setTab('browse');
     }));
   }
 
+  const tabs = [['browse', 'Browse'], ['today', 'For today'], ['likes', 'Likes you']].map(([key, label]) =>
+    h('button', { class: 'seg', type: 'button', role: 'tab', 'data-key': key, onClick: () => setTab(key) }, t(label)));
+  function setTab(key) {
+    tab = key;
+    tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.key === key)));
+    reload();
+  }
+
   const onKey = (e) => {
-    if (document.querySelector('.backdrop') || /input|textarea|select/i.test(e.target.tagName)) return;
+    if (tab === 'likes' || document.querySelector('.backdrop') || /input|textarea|select/i.test(e.target.tagName)) return;
     if (e.key === 'ArrowRight') decide('like'); else if (e.key === 'ArrowLeft') decide('pass'); else if (e.key === 'ArrowUp' && queue[0]) openDetail(queue[0]);
   };
   document.addEventListener('keydown', onKey);
 
   actions.append(
-    h('button', { class: 'round pass', type: 'button', 'aria-label': 'Pass', onClick: () => decide('pass') }, icon('x', 30)),
+    h('button', { class: 'round undo', type: 'button', 'aria-label': 'Undo last pass', onClick: undo }, icon('back', 22)),
+    h('button', { class: 'round pass', type: 'button', 'aria-label': t('Pass'), onClick: () => decide('pass') }, icon('x', 30)),
     h('button', { class: 'round info', type: 'button', 'aria-label': 'View full profile', onClick: () => queue[0] && openDetail(queue[0]) }, icon('info', 22)),
-    h('button', { class: 'round like', type: 'button', 'aria-label': 'Like', onClick: () => decide('like') }, icon('heart', 32)));
+    h('button', { class: 'round like', type: 'button', 'aria-label': t('Like'), onClick: () => decide('like') }, icon('heart', 32)));
 
   const content = h('div', null,
-    h('div', { class: 'page-head' }, h('h1', 'Discover'), h('button', { class: 'btn btn-outline btn-sm', type: 'button', onClick: openFilters }, icon('sliders', 16), 'Filters')),
+    h('div', { class: 'page-head' }, h('h1', t('Discover')), h('button', { class: 'btn btn-outline btn-sm', type: 'button', onClick: openFilters }, icon('sliders', 16), t('Filters'))),
+    h('div', { class: 'segmented', role: 'tablist' }, tabs),
     !hasPhoto ? h('div', { class: 'tip' }, icon('image', 18), h('span', 'Add a photo so others can see you.'), h('a', { class: 'link-btn', href: '#/profile' }, 'Add photo')) : null,
-    deck, actions, h('p', { class: 'center muted small' }, 'Drag a card, use the buttons, or the arrow keys.'));
-  render(); fill();
-  return withShell(content, { active: 'discover', title: 'Discover', cleanup: () => document.removeEventListener('keydown', onKey) });
+    deck, likesList, actions, hint);
+  setTab('browse');
+  return withShell(content, { active: 'discover', title: 'Discover', cleanup: () => { generation += 1; document.removeEventListener('keydown', onKey); } });
 }

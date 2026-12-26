@@ -8,6 +8,11 @@ import { route, start } from './router.js';
 import { applyTheme, toast } from './ui.js';
 import { bus, h, icon } from './utils.js';
 import { signIn, signOut } from './session.js';
+import { watchConnectivity } from './connectivity.js';
+import { language, setLanguage } from './i18n.js';
+import { setupPwa } from './pwa.js';
+import { setupPush } from './push.js';
+import { watchErrors } from './errors-report.js';
 import { authenticateBiometric, isBiometricLockEnabled } from './biometrics.js';
 
 let biometricOverlay = null;
@@ -66,6 +71,8 @@ route('/', () => import('./pages/welcome.js').then((m) => m.default));
 route('/terms', () => import('./pages/legal.js').then((m) => m.termsPage));
 route('/privacy', () => import('./pages/legal.js').then((m) => m.privacyPage));
 route('/safety', () => import('./pages/legal.js').then((m) => m.safetyPage));
+route('/guidelines', () => import('./pages/legal.js').then((m) => m.guidelinesPage));
+route('/child-safety', () => import('./pages/legal.js').then((m) => m.childSafetyPage));
 // Guests only
 route('/login', () => import('./pages/auth.js').then((m) => m.loginPage), { auth: 'guest' });
 route('/register', () => import('./pages/auth.js').then((m) => m.registerPage), { auth: 'guest' });
@@ -80,6 +87,8 @@ route('/chats', () => import('./pages/chats.js').then((m) => m.chatsPage), { aut
 route('/chats/:id', () => import('./pages/chats.js').then((m) => m.threadPage), { auth: 'auth' });
 route('/profile', () => import('./pages/profile.js').then((m) => m.default), { auth: 'auth' });
 route('/settings', () => import('./pages/settings.js').then((m) => m.default), { auth: 'auth' });
+route('/date-plan', () => import('./pages/date-plan.js').then((m) => m.default), { auth: 'auth' });
+route('/stories', () => import('./pages/stories.js').then((m) => m.default), { auth: 'auth' });
 
 bus.on('session-expired', () => {
   if (store.get('user')) {
@@ -131,6 +140,11 @@ async function showBrandSplash() {
   await new Promise((done) => setTimeout(done, reduced ? 1500 : 4000));
 }
 
+watchErrors();
+watchConnectivity();
+if (language() !== 'en') setLanguage(language());
+setupPwa();
+
 (async function boot() {
   const splashShown = showBrandSplash();
   if (CONFIG.MODE === 'live') await api.csrf().catch(() => {});
@@ -139,5 +153,6 @@ async function showBrandSplash() {
   await splashShown;
   if (user) signIn(user);
   start();
+  setupPush();
   if (user && isBiometricLockEnabled()) showBiometricLock();
 }());

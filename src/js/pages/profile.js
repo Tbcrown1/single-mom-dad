@@ -48,9 +48,9 @@ export default function profilePage({ user }) {
       h('div', { class: 'card' }, h('h2', 'About me'), u.bio ? h('p', u.bio) : h('p', { class: 'muted' }, 'Add a short bio.'),
         h('div', { class: 'chips' }, (u.interests || []).map((i) => h('span', { class: 'chip chip-static' }, i)))),
       h('div', { class: 'card' }, h('h2', 'Photos and videos'), media.el),
-      h('div', { class: 'card' }, h('h2', 'Verification'),
-        h('div', { class: 'setting' }, icon('verified', 20), h('div', { class: 'grow' }, 'Phone number', h('small', u.phone || '')), h('span', { class: 'badge' }, 'Verified')),
-        h('div', { class: 'setting' }, icon('verified', 20), h('div', { class: 'grow' }, 'Email', h('small', u.email || '')), h('span', { class: u.emailVerified ? 'badge' : 'badge warn' }, u.emailVerified ? 'Verified' : 'Pending'))));
+      h('div', { class: 'card' }, h('h2', 'Verification'), h('p', { class: 'muted small' }, 'These confirm your contact details. They are not an identity check.'),
+        h('div', { class: 'setting' }, icon('verified', 20), h('div', { class: 'grow' }, 'Phone number', h('small', u.phone || '')), h('span', { class: 'badge' }, 'Confirmed')),
+        h('div', { class: 'setting' }, icon('verified', 20), h('div', { class: 'grow' }, 'Email', h('small', u.email || '')), h('span', { class: u.emailVerified ? 'badge' : 'badge warn' }, u.emailVerified ? 'Confirmed' : 'Pending'))));
     // re-attach the (stateful) media manager only once
     const holder = root.querySelectorAll('.card')[2];
     if (holder && !holder.contains(media.el)) holder.append(media.el);

@@ -2,6 +2,7 @@
 import { h } from '../utils.js';
 import { CONFIG } from '../config.js';
 import { field, selectField, textareaField, chipGroup } from '../ui.js';
+import { QUESTIONS, PROMPTS, MAX_PROMPTS, PROMPT_ANSWER_MAX, AVAILABILITY } from '../shared/profile-options.js';
 import { INTERESTS, KID_AGE_BANDS, RELIGIONS, INTENTS, MORE_KIDS, NG_STATES } from '../data.js';
 
 export function profileForm(user, { includeLocation = false } = {}) {
@@ -16,11 +17,24 @@ export function profileForm(user, { includeLocation = false } = {}) {
   const city = includeLocation ? field({ label: 'City / town', name: 'city', value: user.city || '', maxlength: 60, required: false }) : null;
   const interests = chipGroup({ options: INTERESTS, selected: user.interests || [], max: CONFIG.LIMITS.MAX_INTERESTS, label: 'Interests' });
 
+  const answers = QUESTIONS.map((q) => [q.key, selectField({ label: q.label, name: q.key, options: q.options, value: user.answers?.[q.key] || '', placeholder: 'Skip', required: false })]);
+  const prompts = Array.from({ length: MAX_PROMPTS }, (_, i) => ({
+    pick: selectField({ label: `Prompt ${i + 1}`, name: `prompt${i}`, options: PROMPTS, value: user.prompts?.[i]?.prompt || '', placeholder: 'Choose a prompt', required: false }),
+    answer: field({ label: 'Your answer', name: `answer${i}`, value: user.prompts?.[i]?.answer || '', maxlength: PROMPT_ANSWER_MAX, required: false }),
+  }));
+  const availability = chipGroup({ options: AVAILABILITY, selected: user.availability || [], max: AVAILABILITY.length, label: 'When I am usually free' });
+
   const el = h('div', null,
     bio.el, h('div', { class: 'row gap wrap' }, h('div', { class: 'grow' }, kids.el), h('div', { class: 'grow' }, kidsAges.el)),
     occupation.el, h('div', { class: 'row gap wrap' }, h('div', { class: 'grow' }, intent.el), h('div', { class: 'grow' }, more.el)), religion.el,
     state?.el, city?.el,
-    h('p', { class: 'label' }, `Interests (up to ${CONFIG.LIMITS.MAX_INTERESTS})`), interests.el);
+    h('p', { class: 'label' }, `Interests (up to ${CONFIG.LIMITS.MAX_INTERESTS})`), interests.el,
+    h('p', { class: 'label' }, 'When I am usually free for a chat or call'), availability.el,
+    h('details', { class: 'more' }, h('summary', 'Better matches: a few optional questions'),
+      h('p', { class: 'muted small' }, 'Used to work out your compatibility. Others see the score and what you share, not your answers.'),
+      answers.map(([, f]) => f.el)),
+    h('details', { class: 'more' }, h('summary', 'Profile prompts (optional)'),
+      prompts.map((p) => h('div', null, p.pick.el, p.answer.el))));
 
   return {
     el,
@@ -33,7 +47,9 @@ export function profileForm(user, { includeLocation = false } = {}) {
     values() {
       return {
         bio: bio.value, occupation: occupation.value, kids: Number(kids.value), kidsAges: kidsAges.value, religion: religion.value, intent: intent.value,
-        openToMoreKids: more.value, interests: interests.values, ...(state ? { state: state.value, city: city.value } : {}),
+        openToMoreKids: more.value, interests: interests.values, availability: availability.values,
+        answers: Object.fromEntries(answers.map(([k, f]) => [k, f.value]).filter(([, v]) => v)),
+        prompts: prompts.map((p) => ({ prompt: p.pick.value, answer: p.answer.value })).filter((p) => p.prompt && p.answer.trim()), ...(state ? { state: state.value, city: city.value } : {}),
       };
     },
   };

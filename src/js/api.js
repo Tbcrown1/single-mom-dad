@@ -131,12 +131,27 @@ export const api = {
     },
   },
 
-  discover: { list: (query) => request('GET', '/discover', { query }) },
+  discover: {
+    list: (query) => request('GET', '/discover', { query }),
+    daily: () => request('GET', '/discover/daily'),
+    likes: () => request('GET', '/likes'),
+  },
   swipe: (userId, action) => request('POST', '/swipes', { body: { userId, action } }),
+  undoPass: () => request('POST', '/swipes/undo'),
+  account: {
+    exportData: () => request('GET', '/me/export'),
+    sessions: () => request('GET', '/me/sessions'),
+    revokeSession: (id) => request('DELETE', `/me/sessions/${encodeURIComponent(id)}`),
+  },
+  stories: () => request('GET', '/stories'),
+  push: {
+    key: () => request('GET', '/push/key'),
+    register: (b) => request('POST', '/push/register', { body: b }),
+  },
 
   matches: {
     list: () => request('GET', '/matches'),
-    messages: (id, before) => request('GET', `/matches/${encodeURIComponent(id)}/messages`, { query: { before } }),
+    messages: (id, before) => request('GET', `/matches/${encodeURIComponent(id)}/messages`, { query: before ? { before } : undefined }),
     sendText: (id, text, clientId) => request('POST', `/matches/${encodeURIComponent(id)}/messages`, { body: { type: 'text', text, clientId } }),
     sendVoice: async (id, blob, durationSec, previewUrl) => {
       const file = blob;

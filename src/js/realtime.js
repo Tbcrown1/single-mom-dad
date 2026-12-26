@@ -8,6 +8,7 @@ let ws = null;
 let retry = 0;
 let stopped = true;
 let timer = null;
+let hadConnection = false;
 
 export function connect() {
   if (CONFIG.MODE !== 'live' || !stopped) return;
@@ -34,6 +35,8 @@ async function open() {
     ws = socket;
     socket.onopen = () => {
       if (stopped || ws !== socket) { socket.close(); return; }
+      if (hadConnection) bus.emit('realtime:reconnected');
+      hadConnection = true;
       retry = 0;
     };
     socket.onmessage = (e) => {
@@ -65,6 +68,7 @@ export function send(type, data) {
 
 export function disconnect() {
   stopped = true;
+  hadConnection = false;
   clearTimeout(timer);
   ws?.close();
   ws = null;

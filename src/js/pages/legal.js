@@ -1,4 +1,4 @@
-﻿// Terms, Privacy and Safety pages. The legal pages are STARTER TEMPLATES:
+// Terms, Privacy and Safety pages. The legal pages are STARTER TEMPLATES:
 // have a Nigerian lawyer review them (NDPA 2023) before launch. See docs/SECURITY.md.
 import { h, icon } from '../utils.js';
 import { logo } from '../ui.js';
@@ -28,7 +28,11 @@ export function privacyPage() {
     h('h2', 'What we collect'), h('p', 'Account details (name, email, phone number, date of birth, location), profile content (photos, videos, bio), messages and voice notes, and technical data needed to keep the service secure.'),
     h('h2', 'How we use it'), h('p', 'To run the service, show your profile to other members, keep the community safe, and send verification codes and important notices.'),
     h('h2', 'What others can see'), h('p', 'Your first name, age, state, children details you choose to share and bio. Your town is shown only if you switch off Hide my exact area. Photos are blurred and videos hidden until you match, unless you switch blurring off. Your optional income range is never shown. Your phone number, email and exact location are never shown to other members.'),
-    h('h2', 'Your rights'), h('p', 'You can edit your profile, delete your photos and videos, and delete your account at any time in Settings. You may also ask us to access or correct your data.'),
+    h('h2', 'Online status'), h('p', 'Other members can see when you are online or were last active. You can switch this off in Settings.'),
+    h('h2', 'Sharing and service providers'), h('p', 'We do not sell personal data. Companies that send our SMS codes, host our servers and files, and deliver notifications process data only to provide those services. Some may be outside Nigeria, under appropriate safeguards. We disclose data to authorities only where the law requires it.'),
+    h('h2', 'How long we keep it'), h('p', 'While your account is open. When you delete it, your profile, media and messages are erased. Safety reports and security logs are kept for a limited period where needed to protect members or meet legal duties.'),
+    h('h2', 'Security'), h('p', 'Passwords are stored only as one-way hashes. Access by staff is restricted, protected by two-step sign-in and recorded.'),
+    h('h2', 'Your rights'), h('p', 'You can edit your profile, delete your photos and videos, download a copy of your data and delete your account at any time in Settings. You may object to processing, withdraw consent, ask us to correct your data, or complain to the Nigeria Data Protection Commission.'),
     h('h2', 'Contact'), h('p', `Email ${CONFIG.SUPPORT_EMAIL}.`));
 }
 
@@ -43,4 +47,26 @@ export function safetyPage() {
     ['Report and block', 'If something feels wrong, use Report or Block on any profile or chat. It is private.'],
   ];
   return frame('Stay safe', h('p', 'Most members are genuine. These habits keep you safe.'), ...tips.map(([t, d]) => h('div', { class: 'feature', style: { 'margin-bottom': '16px' } }, h('div', { class: 'ico' }, icon('shield', 22)), h('div', null, h('h3', { class: 'mb0' }, t), h('p', { class: 'muted' }, d)))));
+}
+
+export function guidelinesPage() {
+  const rules = [
+    ['Be real', 'Use your own name and recent photos of yourself. One account per person.'],
+    ['Protect children', 'Do not post photos or videos of children, their school or where they live.'],
+    ['Respect each other', 'No insults, threats, hate or pressure. A no means no.'],
+    ['Never ask for money', 'No requests for money, airtime, gifts, loans or investments.'],
+    ['Keep it decent', 'No nudity or sexual content in profiles, messages or voice notes.'],
+    ['Report problems', 'Use Report or Block. Our team reviews reports and may warn, suspend or ban.'],
+  ];
+  return frame('Community guidelines', h('p', 'These keep the community safe for parents and their children.'), ...rules.map(([t, d]) => h('div', null, h('h2', t), h('p', d))),
+    h('h2', 'Appeals'), h('p', `If you think we made a mistake, email ${CONFIG.SUPPORT_EMAIL}.`));
+}
+
+export function childSafetyPage() {
+  return frame('Child safety standards',
+    h('p', 'single mom&dad is for adults aged 18 and over. We do not tolerate child sexual abuse or exploitation (CSAE) of any kind.'),
+    h('h2', 'What is prohibited'), h('p', 'Any sexual content involving a child; grooming; soliciting, offering or linking to abuse material; using the service to get access to another member\'s children; and any account held by someone under 18.'),
+    h('h2', 'What we do'), h('p', 'We remove the content, ban the account, preserve evidence and report to the appropriate authorities as the law requires. Reports involving a child are handled first.'),
+    h('h2', 'How to report'), h('p', 'Use Report on any profile or chat inside the app, choosing "Looks under 18" or "Harassment or abuse".'),
+    h('p', `Child safety contact: ${CONFIG.SUPPORT_EMAIL}. If a child is in immediate danger in Nigeria, call 112.`));
 }

@@ -9,6 +9,10 @@ import { withShell } from '../components/shell.js';
 import { voiceBubble, VoiceRecorder, voiceSupported } from '../components/voice.js';
 import { startCall } from '../components/call.js';
 import { openProfile, openReport, blockUser } from '../components/profile-sheet.js';
+import { presenceLabel } from '../components/presence.js';
+import { scamWarning } from '../shared/scam.js';
+import { icebreakers } from '../components/icebreakers.js';
+import { t } from '../i18n.js';
 
 const preview = (m) => (!m ? 'Say hello' : m.type === 'voice' ? 'Voice note' : `${m.from === 'me' ? 'You: ' : ''}${m.text}`);
 
@@ -31,7 +35,7 @@ async function build({ user }, activeId) {
     const fresh = matches.filter((m) => !m.lastMessage);
     const convos = matches.filter((m) => m.lastMessage);
     listEl.replaceChildren(
-      h('div', { class: 'page-head' }, h('h1', 'Chats')),
+      h('div', { class: 'page-head' }, h('h1', t('Chats'))),
       fresh.length ? h('div', null, h('p', { class: 'label' }, 'New matches'), h('div', { class: 'new-matches' }, fresh.map((m) => h('button', { class: 'nm', type: 'button', onClick: () => navigate(`/chats/${m.id}`) }, avatar(m.user, 60), m.user.firstName)))) : null,
       convos.length || fresh.length ? h('div', null, convos.map((m) => h('a', { class: `chat-item ${m.unread ? 'unread' : ''}`, href: `#/chats/${m.id}`, 'aria-current': m.id === activeId ? 'true' : null },
         avatar(m.user, 52), h('div', { class: 'grow' }, h('div', { class: 'meta' }, h('span', { class: 'name' }, m.user.firstName), h('span', { class: 'muted small' }, timeAgo(m.lastMessage.createdAt))), h('div', { class: 'prev' }, preview(m.lastMessage))), m.unread ? h('span', { class: 'unread-dot', 'aria-label': 'Unread' }) : null)))
@@ -57,16 +61,37 @@ async function build({ user }, activeId) {
     };
     function bubble(m) {
       const mine = m.from === 'me';
+      // Only the receiver is warned about risky wording.
+      const risk = !mine && m.type === 'text' ? scamWarning(m.text) : null;
       const el = h('div', { class: `bubble ${mine ? 'me' : ''} ${m.status || ''}`, 'data-id': m.id },
         m.type === 'voice' ? voiceBubble(m) : m.text, // plain text node: no HTML, no auto-links
         h('span', { class: 'bubble-meta' },
           h('time', { datetime: m.createdAt }, clockTime(m.createdAt)),
-          mine ? h('small', { class: 'delivery-state', 'aria-label': m.status || 'sent' }, ({ sending: 'Sending…', sent: 'Sent', delivered: 'Delivered ✓', read: 'Read ✓✓', failed: 'Not sent · tap to retry' })[m.status] || 'Sent') : null));
+          mine ? h('small', { class: 'delivery-state', 'aria-label': m.status || 'sent' }, ({ sending: 'Sending…', sent: 'Sent', delivered: 'Delivered ✓', read: 'Read ✓✓', failed: 'Not sent · tap to retry' })[m.status] || 'Sent') : null),
+        risk ? h('div', { class: 'scam-warning', role: 'note' }, icon('shield', 14), h('span', risk.message),
+          h('button', { class: 'link-btn', type: 'button', onClick: () => openReport(peer) }, t('Report'))) : null);
       return el;
     }
 
+    let olderCursor = null;
+    const olderBtn = h('button', { class: 'btn btn-ghost btn-sm load-earlier', type: 'button', hidden: true }, 'Load earlier messages');
+    const setOlder = (c) => { olderCursor = c || null; olderBtn.hidden = !olderCursor; };
+    olderBtn.addEventListener('click', async () => {
+      olderBtn.disabled = true;
+      try {
+        const { items, nextCursor } = await api.matches.messages(activeId, olderCursor);
+        const height = msgsEl.scrollHeight;
+        olderBtn.after(...items.filter((m) => !seen.has(m.id)).map((m) => { seen.add(m.id); return bubble(m); }));
+        msgsEl.scrollTop += msgsEl.scrollHeight - height;
+        setOlder(nextCursor);
+      } catch (e) { toast(friendlyError(e), { type: 'error' }); }
+      olderBtn.disabled = false;
+    });
+    msgsEl.append(olderBtn);
+
     try {
-      const { items } = await api.matches.messages(activeId);
+      const { items, nextCursor } = await api.matches.messages(activeId);
+      setOlder(nextCursor);
       items.forEach((m) => addMsg(m, { scroll: false }));
       msgsEl.scrollTop = msgsEl.scrollHeight;
       api.matches.markRead(activeId).catch(() => {});
@@ -75,6 +100,14 @@ async function build({ user }, activeId) {
     cleanups.push(bus.on('message:new', ({ matchId, message }) => {
       if (matchId !== activeId) return;
       addMsg(message); api.matches.markRead(activeId).catch(() => {});
+    }));
+    // After a lost connection, fetch whatever arrived while we were away.
+    cleanups.push(bus.on('resync', async () => {
+      try {
+        const { items } = await api.matches.messages(activeId);
+        items.forEach((m) => addMsg(m));
+        api.matches.markRead(activeId).catch(() => {});
+      } catch { /* the next resync will try again */ }
     }));
     cleanups.push(bus.on('message:status', ({ matchId, messageId, status }) => {
       if (matchId !== activeId) return;
@@ -94,8 +127,8 @@ async function build({ user }, activeId) {
       const row = (label, ic, fn, danger) => h('button', { class: 'list-link', type: 'button', style: danger ? { color: 'var(--danger)' } : null, onClick: fn }, h('span', { class: 'row gap-sm' }, icon(ic, 18), label), icon('chevron', 16));
       const m = openModal({ title: peer.firstName, variant: 'sheet', content: h('div', null,
         row('View profile', 'user', () => { m.close(); openProfile(peer); }),
-        row('Report', 'flag', () => { m.close(); openReport(peer); }),
-        row('Block', 'lock', async () => { m.close(); if (await blockUser(peer)) navigate('/chats'); }, true),
+        row(t('Report'), 'flag', () => { m.close(); openReport(peer); }),
+        row(t('Block'), 'lock', async () => { m.close(); if (await blockUser(peer)) navigate('/chats'); }, true),
         row('Unmatch', 'x', async () => {
           m.close();
           if (await confirmDialog({ title: `Unmatch ${peer.firstName}?`, message: 'The conversation will be deleted for both of you.', confirmText: 'Unmatch', danger: true })) {
@@ -106,7 +139,7 @@ async function build({ user }, activeId) {
 
     const head = h('div', { class: 'thread-head' },
       h('a', { class: 'btn-icon back-btn', href: '#/chats', 'aria-label': 'Back to chats' }, icon('back', 22)),
-      h('button', { class: 'who', type: 'button', onClick: () => openProfile(peer), 'aria-label': `View ${peer.firstName}'s profile` }, avatar(peer, 42), h('span', null, h('b', peer.firstName), h('small', { class: 'muted' }, peer.state))),
+      h('button', { class: 'who', type: 'button', onClick: () => openProfile(peer), 'aria-label': `View ${peer.firstName}'s profile` }, avatar(peer, 42), h('span', null, h('b', peer.firstName), h('small', { class: 'muted' }, presenceLabel(peer) || peer.state))),
       h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Start a 1-minute voice call', onClick: () => startCall({ match, type: 'voice' }) }, icon('phone', 22)),
       h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Start a 1-minute video call', onClick: () => startCall({ match, type: 'video' }) }, icon('video', 22)),
       h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'More options', onClick: menu }, icon('more', 22)));
@@ -117,10 +150,11 @@ async function build({ user }, activeId) {
       const tip = h('div', { class: 'tip' }, icon('shield', 18), h('span', 'Stay safe: never send money or share OTP codes. Photos and videos cannot be sent in chat, and links appear as plain text.'),
         h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Dismiss', onClick: () => { tip.remove(); try { localStorage.setItem('smd_chat_tip', '1'); } catch { /* ignore */ } } }, icon('x', 16)));
       msgsEl.prepend(tip);
+
     }
 
     // composer
-    const ta = h('textarea', { class: 'input', rows: '1', maxlength: String(CONFIG.LIMITS.MESSAGE_MAX), placeholder: 'Type a message', 'aria-label': 'Message' });
+    const ta = h('textarea', { class: 'input', rows: '1', maxlength: String(CONFIG.LIMITS.MESSAGE_MAX), placeholder: t('Type a message'), 'aria-label': 'Message' });
     const sendBtn = h('button', { class: 'btn-icon send', type: 'button', 'aria-label': 'Send message' }, icon('send', 20));
     const micBtn = voiceSupported() ? h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Record a voice note' }, icon('mic', 22)) : null;
     const composer = h('div', { class: 'composer' }, ta, micBtn, sendBtn);
@@ -196,12 +230,18 @@ async function build({ user }, activeId) {
     });
     cleanups.push(() => recorder?.cancel());
 
-    pane.replaceChildren(head, msgsEl, h('p', { class: 'no-media-note' }, 'Text and voice notes only. Photos and videos cannot be shared in chat.'), composer);
+    // First-message ideas, only while the conversation is empty.
+    const ideas = match.lastMessage ? null : icebreakers(peer, (text) => { ta.value = text; ta.focus(); ta.dispatchEvent(new Event('input')); });
+    if (ideas) sendBtn.addEventListener('click', () => ideas.remove(), { once: true });
+    const free = peer.availability?.length ? h('p', { class: 'free-note' }, icon('clock', 14), `${peer.firstName} is usually free: ${peer.availability.join(', ')}`) : null;
+
+    pane.replaceChildren(head, ...[free].filter(Boolean), msgsEl, ...[ideas].filter(Boolean), h('p', { class: 'no-media-note' }, 'Text and voice notes only. Photos and videos cannot be shared in chat.'), composer);
     cleanups.push(bus.on('message:new', () => loadList()));
+    cleanups.push(bus.on('resync', () => loadList()));
   }
 
   if (activeId) openThread();
-  else { loadList(); pane.replaceChildren(h('div', { class: 'chat-placeholder' }, icon('message', 40), h('p', 'Select a conversation to start chatting.'))); cleanups.push(bus.on('message:new', loadList)); }
+  else { loadList(); pane.replaceChildren(h('div', { class: 'chat-placeholder' }, icon('message', 40), h('p', 'Select a conversation to start chatting.'))); cleanups.push(bus.on('message:new', loadList), bus.on('resync', loadList)); }
 
   return withShell(layout, { active: 'chats', noNav: !!activeId, flush: true, title: 'Chats', cleanup: () => cleanups.forEach((c) => c()) });
 }

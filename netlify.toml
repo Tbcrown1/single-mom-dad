@@ -1,0 +1,5 @@
+[build]
+  command = "npm run build:web"
+  publish = "www"
+[build.environment]
+  NODE_VERSION = "22"

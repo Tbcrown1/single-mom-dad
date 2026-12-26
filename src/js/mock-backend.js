@@ -12,6 +12,8 @@ import {
   bus, sleep, uid, normalizeNgPhone, normalizeEmail, isValidEmail, isValidName, ageFromDob,
   passwordIssues, maskEmail, maskPhone, cleanText,
 } from './utils.js';
+import { compatibility } from './shared/compat.js';
+import { QUESTIONS, PROMPTS, MAX_PROMPTS, PROMPT_ANSWER_MAX, AVAILABILITY, DAILY_PICKS, DISCOVER_PAGE, MESSAGE_PAGE, ONLINE_WINDOW_MS } from './shared/profile-options.js';
 
 const KEY = 'smd_mock_db_v1';
 const SESSION_KEY = 'smd_mock_uid';
@@ -71,8 +73,13 @@ function buildSeeds() {
       kids: 1 + (i % 3), kidsAges: BANDS[i % BANDS.length], occupation: JOBS[(i * 5 + (role === 'dad' ? 3 : 0)) % JOBS.length],
       religion: ['Christian', 'Muslim', 'Christian', 'Prefer not to say'][i % 4], intent: ['Serious relationship', 'Marriage', 'Friendship first'][i % 3],
       openToMoreKids: ['Maybe', 'Yes', 'No'][i % 3], bio: BIOS[n % BIOS.length],
-      interests: [0, 1, 2].map((k) => INTERESTS[(n + k * 3) % INTERESTS.length]), verified: true, media: [], photoUrl: '',
-      likesBack: i % 3 !== 0,
+      interests: [0, 1, 2].map((k) => INTERESTS[(n + k * 3) % INTERESTS.length]), media: [], photoUrl: '',
+      likesBack: i % 3 !== 0 || i % 5 === 1, likedYou: i % 5 === 1,
+      // Demo presence: every third sample member is online, the rest were here earlier.
+      minutesAgo: i % 3 === 0 ? 0 : i * 47 + (role === 'dad' ? 11 : 3),
+      answers: Object.fromEntries(QUESTIONS.map((q, k) => [q.key, q.options[(i + k) % q.options.length]])),
+      prompts: [{ prompt: PROMPTS[n % PROMPTS.length], answer: 'Patient, hopeful and always ready to laugh.' }],
+      availability: [AVAILABILITY[i % AVAILABILITY.length], AVAILABILITY[(i + 3) % AVAILABILITY.length]],
     };
   });
   return [...make(MOMS, 'mom'), ...make(DADS, 'dad')];
@@ -132,7 +139,9 @@ function isBlockedBetween(a, b) {
 }
 function me() {
   const id = getSessionUid();
-  return db.users.find((u) => u.id === id) || null;
+  const u = db.users.find((x) => x.id === id) || null;
+  if (u && Date.now() - (Date.parse(u.lastActiveAt || 0) || 0) > 30_000) { u.lastActiveAt = new Date().toISOString(); save(); }
+  return u;
 }
 function requireMe() {
   const u = me();
@@ -152,6 +161,20 @@ const canFind = (x, viewer) => x.settings?.privacy?.privateMode !== true || db.s
 const blurredMedia = (u) => approvedMedia(u).filter((m) => m.kind === 'image' && m.blurUrl)
   .map((m) => ({ id: m.id, kind: m.kind, url: m.blurUrl, thumbUrl: m.blurUrl, status: m.status }));
 
+// Presence. A member who hides it gets no "online" or "last seen" at all.
+const lastActiveMs = (u) => (u.seed ? Date.now() - u.minutesAgo * 60_000 : Date.parse(u.lastActiveAt || u.createdAt || 0) || 0);
+function presenceOf(u) {
+  if (u.settings?.privacy?.hideLastActive) return null;
+  const at = lastActiveMs(u);
+  if (!at) return null;
+  const online = Date.now() - at < ONLINE_WINDOW_MS;
+  return { online, lastSeen: online ? null : new Date(at).toISOString() };
+}
+// Discovery order: most recently active first, so people online now lead the deck.
+// Members who hide activity sit at the start of today.
+const activityRank = (u) => (u.settings?.privacy?.hideLastActive ? new Date().setHours(0, 0, 0, 0) : Math.floor(lastActiveMs(u) / 60_000) * 60_000);
+const byActivity = (a, b) => activityRank(b) - activityRank(a) || (a.id < b.id ? -1 : 1);
+
 // With no viewer given, the strictest view is returned.
 function pub(u, viewer) {
   const own = viewer?.id === u.id;
@@ -161,7 +184,10 @@ function pub(u, viewer) {
   return {
     id: u.id, role: u.role, firstName: u.firstName, age: u.age ?? ageFromDob(u.dob), state: u.state, city: own || !hidesArea(u) ? u.city : '', kids: u.kids, kidsAges: u.kidsAges,
     occupation: u.occupation, religion: u.religion, intent: u.intent, openToMoreKids: u.openToMoreKids, bio: u.bio, interests: u.interests || [],
-    verified: !!u.verified, photoUrl: photo?.thumbUrl || photo?.url || '', media, photosHidden: hidden,
+    // "verified" means an identity check. A confirmed phone number is shown separately.
+    verified: !!u.identityVerified, phoneVerified: true, photoUrl: photo?.thumbUrl || photo?.url || '', media, photosHidden: hidden,
+    prompts: u.prompts || [], availability: u.availability || [],
+    presence: own ? null : presenceOf(u), compatibility: viewer && !own ? compatibility(viewer, u) : null,
   };
 }
 function mediaView(m) {
@@ -169,7 +195,7 @@ function mediaView(m) {
 }
 function self(u) {
   return {
-    ...pub(u, u), incomeRange: u.incomeRange || '', email: u.email, phone: u.phone, lastName: u.lastName, dob: u.dob, onboarded: !!u.onboarded, settings: u.settings,
+    ...pub(u, u), answers: u.answers || {}, incomeRange: u.incomeRange || '', email: u.email, phone: u.phone, lastName: u.lastName, dob: u.dob, onboarded: !!u.onboarded, settings: u.settings,
     media: (u.media || []).map(mediaView), emailVerified: true, phoneVerified: true,
   };
 }
@@ -233,6 +259,18 @@ function validateProfilePatch(b) {
     if (!Array.isArray(b.interests) || b.interests.length > CONFIG.LIMITS.MAX_INTERESTS) throw new ApiError('validation', 'Choose up to 6 interests.', 422);
     out.interests = b.interests.filter((i) => INTERESTS.includes(i));
   }
+  if (b.answers !== undefined) {
+    out.answers = Object.fromEntries(QUESTIONS.filter((q) => q.options.includes(b.answers?.[q.key])).map((q) => [q.key, b.answers[q.key]]));
+  }
+  if (b.prompts !== undefined) {
+    if (!Array.isArray(b.prompts) || b.prompts.length > MAX_PROMPTS) throw new ApiError('validation', `Choose up to ${MAX_PROMPTS} prompts.`, 422);
+    out.prompts = b.prompts.filter((p) => PROMPTS.includes(p?.prompt))
+      .map((p) => ({ prompt: p.prompt, answer: cleanText(p.answer, PROMPT_ANSWER_MAX) })).filter((p) => p.answer);
+  }
+  if (b.availability !== undefined) {
+    if (!Array.isArray(b.availability)) throw new ApiError('validation', 'Choose when you are usually free.', 422);
+    out.availability = AVAILABILITY.filter((a) => b.availability.includes(a));
+  }
   if (b.incomeRange !== undefined) out.incomeRange = INCOME_RANGES.includes(b.incomeRange) ? b.incomeRange : '';
   if (b.onboarded === true) out.onboarded = true;
   return out;
@@ -270,7 +308,7 @@ on('POST', '/auth/register', async ({ body: b }) => {
   const c = newChallenge('register', {
     payload: {
       id: 'user_' + uid().slice(0, 8), role: b.role, firstName: cleanText(b.firstName, 40), lastName: cleanText(b.lastName, 40), email, phone, dob: b.dob,
-      state: b.state, city: cleanText(b.city, 60), incomeRange: INCOME_RANGES.includes(b.incomeRange) ? b.incomeRange : '', salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '', verified: true,
+      state: b.state, city: cleanText(b.city, 60), incomeRange: INCOME_RANGES.includes(b.incomeRange) ? b.incomeRange : '', salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '',
       onboarded: false, media: [], settings: DEFAULT_SETTINGS(), failCount: 0, createdAt: new Date().toISOString(),
     },
   });
@@ -468,18 +506,60 @@ on('DELETE', '/me/media/([^/]+)', async ({ params: [id] }) => {
 });
 
 // --- discovery ---
-on('GET', '/discover', async ({ query: q }) => {
-  const u = requireMe();
+function candidates(u, q = {}) {
   const s = u.settings || DEFAULT_SETTINGS();
-  const d = { ...s.discovery, ...Object.fromEntries(Object.entries(q || {}).filter(([, v]) => v !== undefined && v !== '')) };
+  const d = { ...s.discovery, ...Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== '')) };
   const swiped = db.swipes[u.id] || {};
   const blocked = new Set(db.blocks[u.id] || []);
   const wantRole = d.show === 'opposite' ? (u.role === 'mom' ? 'dad' : 'mom') : d.show === 'all' ? null : d.show;
   const pool = [...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused && approvedMedia(x).some((m) => m.kind === 'image')), ...SEEDS];
-  const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && !isBlockedBetween(u.id, x.id) && (!wantRole || x.role === wantRole)
+  return pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && !isBlockedBetween(u.id, x.id) && (!wantRole || x.role === wantRole)
     && (x.age ?? ageFromDob(x.dob)) >= (+d.minAge || 18) && (x.age ?? ageFromDob(x.dob)) <= (+d.maxAge || 99)
-    && canFind(x, u) && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
-  return { items: items.map((x) => pub(x, u)), nextCursor: null };
+    && canFind(x, u) && (!d.state || x.state === d.state) && (!q.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids))).sort(byActivity);
+}
+on('GET', '/discover', async ({ query: q }) => {
+  const u = requireMe();
+  let list = candidates(u, q);
+  if (q.cursor) {
+    const [rank, id] = String(q.cursor).split(':');
+    list = list.filter((x) => activityRank(x) < Number(rank) || (activityRank(x) === Number(rank) && x.id > id));
+  }
+  const page = list.slice(0, DISCOVER_PAGE);
+  const last = page[page.length - 1];
+  return { items: page.map((x) => pub(x, u)), nextCursor: list.length > page.length ? `${activityRank(last)}:${last.id}` : null };
+});
+// A short list for today, best matches first. It stays the same until tomorrow.
+on('GET', '/discover/daily', async () => {
+  const u = requireMe();
+  const date = new Date().toDateString();
+  db.daily ||= {};
+  const eligible = candidates(u);
+  if (db.daily[u.id]?.date !== date) {
+    const score = (x) => compatibility(u, x)?.score ?? 0;
+    db.daily[u.id] = { date, ids: [...eligible].sort((a, b) => score(b) - score(a)).slice(0, DAILY_PICKS).map((x) => x.id) };
+    save();
+  }
+  const picks = db.daily[u.id].ids.map((id) => eligible.find((x) => x.id === id)).filter(Boolean).sort(byActivity);
+  return { items: picks.map((x) => pub(x, u)), total: db.daily[u.id].ids.length };
+});
+// People who liked you and are waiting for an answer.
+on('GET', '/likes', async () => {
+  const u = requireMe();
+  const swiped = db.swipes[u.id] || {};
+  const wantRole = u.role === 'mom' ? 'dad' : 'mom';
+  const pool = [...db.users.filter((x) => db.swipes[x.id]?.[u.id] === 'like' && !x.settings?.paused), ...SEEDS.filter((x) => x.likedYou && x.role === wantRole)];
+  return { items: pool.filter((x) => x.id !== u.id && !swiped[x.id] && !isBlockedBetween(u.id, x.id)).sort(byActivity).map((x) => pub(x, u)) };
+});
+// Takes back the latest pass only. Likes cannot be undone.
+on('POST', '/swipes/undo', async () => {
+  const u = requireMe();
+  const id = db.lastPass?.[u.id];
+  const target = id && findById(id);
+  if (!target || db.swipes[u.id]?.[id] !== 'pass' || isBlockedBetween(u.id, id)) throw new ApiError('conflict', 'There is no pass to undo.', 409);
+  delete db.swipes[u.id][id];
+  delete db.lastPass[u.id];
+  save();
+  return { user: pub(target, u) };
 });
 
 on('POST', '/swipes', async ({ body: b }) => {
@@ -494,6 +574,8 @@ on('POST', '/swipes', async ({ body: b }) => {
     throw new ApiError('not_found', 'Profile not found.', 404);
   }
   db.swipes[u.id] = { ...prior, [target.id]: b.action };
+  db.lastPass ||= {};
+  if (b.action === 'pass') db.lastPass[u.id] = target.id; else delete db.lastPass[u.id];
   let match = null;
   if (b.action === 'like' && (target.seed ? target.likesBack : db.swipes[target.id]?.[u.id] === 'like')) {
     const matchId = 'match_' + uid().slice(0, 8);
@@ -558,13 +640,17 @@ function ownMatch(u, id) {
   if (!m || isBlockedBetween(u.id, m.otherId)) throw new ApiError('not_found', 'Conversation not found.', 404);
   return m;
 }
-on('GET', '/matches/([^/]+)/messages', async ({ params: [id] }) => {
+on('GET', '/matches/([^/]+)/messages', async ({ params: [id], query: q }) => {
   const u = requireMe(); ownMatch(u, id);
   const messages = db.messages[id] || [];
   // Recover any interrupted mock delivery timer after an app restart.
   messages.filter((x) => x.from === 'me' && x.status === 'sent').forEach((x) => { x.status = 'delivered'; });
   save();
-  return { items: messages.slice(-100).map(msgView), nextCursor: null };
+  const at = q.before ? messages.findIndex((x) => x.id === q.before) : -1;
+  const end = at >= 0 ? at : messages.length;
+  const start = Math.max(0, end - MESSAGE_PAGE);
+  const items = messages.slice(start, end);
+  return { items: items.map(msgView), nextCursor: start > 0 ? items[0].id : null };
 });
 on('POST', '/matches/([^/]+)/messages', async ({ params: [id], body: b }) => {
   const u = requireMe(); ownMatch(u, id);
@@ -614,6 +700,22 @@ on('POST', '/matches/([^/]+)/calls', async ({ params: [id], body: b }) => {
   return { callId: 'call_' + uid().slice(0, 8), type: b.type, maxSeconds: CONFIG.LIMITS.CALL_SECONDS, iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 });
 on('POST', '/calls/([^/]+)/end', async () => ({}));
+
+// --- data rights, sessions, stories ---
+on('GET', '/me/export', async () => {
+  const u = requireMe();
+  const matches = db.matches.filter((m) => m.meId === u.id);
+  return {
+    exportedAt: new Date().toISOString(), profile: self(u),
+    swipes: db.swipes[u.id] || {}, blocks: db.blocks[u.id] || [],
+    messages: matches.flatMap((m) => (db.messages[m.id] || []).filter((x) => x.from === 'me').map(({ type, text, createdAt }) => ({ matchId: m.id, type, text, createdAt }))),
+    reports: db.reports.filter((r) => r.by === u.id).map(({ reason, details, createdAt, status }) => ({ reason, details, createdAt, status })),
+  };
+});
+on('GET', '/me/sessions', async () => { requireMe(); return { items: [{ id: 'this', label: 'This device', current: true, lastUsedAt: new Date().toISOString() }] }; });
+on('DELETE', '/me/sessions/([^/]+)', async () => { requireMe(); return {}; });
+// Only real stories that members agreed to share are ever shown.
+on('GET', '/stories', async () => ({ items: [] }));
 
 // --- safety ---
 on('POST', '/reports', async ({ body: b }) => {

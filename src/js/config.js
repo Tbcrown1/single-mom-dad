@@ -12,6 +12,11 @@ export const CONFIG = Object.freeze({
   API_BASE_URL: 'https://api.your-domain.ng/v1',
   WS_URL: 'wss://api.your-domain.ng/v1/realtime',
   SUPPORT_EMAIL: 'support@your-domain.ng',
+  // Where the public install website lives. Used by "Invite a friend".
+  PUBLIC_URL: 'https://your-domain.ng',
+
+  // Push notifications need Firebase set up first. See docs/GO-LIVE.md.
+  PUSH_ENABLED: false,
 
   // Optional bot protection (Cloudflare Turnstile / hCaptcha). Leave '' to disable.
   CAPTCHA_SITE_KEY: '',
