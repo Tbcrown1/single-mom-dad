@@ -6,7 +6,7 @@
 // ===========================================================================
 import { CONFIG } from './config.js';
 import { ApiError } from './errors.js';
-import { NG_STATES, INTERESTS } from './data.js';
+import { NG_STATES, INTERESTS, INCOME_RANGES } from './data.js';
 import { saveMockBlob, listMockBlobs, deleteMockBlob } from './mock-media-store.js';
 import {
   bus, sleep, uid, normalizeNgPhone, normalizeEmail, isValidEmail, isValidName, ageFromDob,
@@ -142,12 +142,26 @@ function requireMe() {
 
 // ---- views -------------------------------------------------------------------
 const approvedMedia = (u) => (u.media || []).filter((m) => m.status === 'approved');
-function pub(u) {
-  const photo = approvedMedia(u).find((m) => m.kind === 'image');
+// Privacy choices. Blurred photos and a hidden area are on unless the member turns them off.
+const blursPhotos = (u) => u.settings?.privacy?.blurPhotos !== false;
+const hidesArea = (u) => u.settings?.privacy?.hideArea !== false;
+const isMatched = (a, b) => db.matches.some((m) => m.meId === a && m.otherId === b);
+// Private mode: only people this member has liked can find them.
+const canFind = (x, viewer) => x.settings?.privacy?.privateMode !== true || db.swipes[x.id]?.[viewer.id] === 'like';
+// A viewer who may not see clear photos gets only the tiny blurred copy, and no videos.
+const blurredMedia = (u) => approvedMedia(u).filter((m) => m.kind === 'image' && m.blurUrl)
+  .map((m) => ({ id: m.id, kind: m.kind, url: m.blurUrl, thumbUrl: m.blurUrl, status: m.status }));
+
+// With no viewer given, the strictest view is returned.
+function pub(u, viewer) {
+  const own = viewer?.id === u.id;
+  const hidden = !own && blursPhotos(u) && !(viewer && isMatched(viewer.id, u.id)) && approvedMedia(u).length > 0;
+  const media = hidden ? blurredMedia(u) : approvedMedia(u).map(mediaView);
+  const photo = media.find((m) => m.kind === 'image');
   return {
-    id: u.id, role: u.role, firstName: u.firstName, age: u.age ?? ageFromDob(u.dob), state: u.state, city: u.city, kids: u.kids, kidsAges: u.kidsAges,
+    id: u.id, role: u.role, firstName: u.firstName, age: u.age ?? ageFromDob(u.dob), state: u.state, city: own || !hidesArea(u) ? u.city : '', kids: u.kids, kidsAges: u.kidsAges,
     occupation: u.occupation, religion: u.religion, intent: u.intent, openToMoreKids: u.openToMoreKids, bio: u.bio, interests: u.interests || [],
-    verified: !!u.verified, photoUrl: photo?.thumbUrl || photo?.url || '', media: approvedMedia(u).map(mediaView),
+    verified: !!u.verified, photoUrl: photo?.thumbUrl || photo?.url || '', media, photosHidden: hidden,
   };
 }
 function mediaView(m) {
@@ -155,13 +169,13 @@ function mediaView(m) {
 }
 function self(u) {
   return {
-    ...pub(u), email: u.email, phone: u.phone, lastName: u.lastName, dob: u.dob, onboarded: !!u.onboarded, settings: u.settings,
+    ...pub(u, u), incomeRange: u.incomeRange || '', email: u.email, phone: u.phone, lastName: u.lastName, dob: u.dob, onboarded: !!u.onboarded, settings: u.settings,
     media: (u.media || []).map(mediaView), emailVerified: true, phoneVerified: true,
   };
 }
 const DEFAULT_SETTINGS = () => ({
   discovery: { show: 'opposite', minAge: 18, maxAge: 70, state: '' }, paused: false,
-  notifications: { matches: true, messages: true, calls: true }, privacy: { hideLastActive: false },
+  notifications: { matches: true, messages: true, calls: true }, privacy: { hideLastActive: false, blurPhotos: true, hideArea: true, privateMode: false },
 });
 
 // ---- helpers -----------------------------------------------------------------
@@ -193,12 +207,11 @@ function findByIdentifier(identifier) {
 }
 // One account per email and per phone number.
 const isTaken = (email, phone) => db.users.some((u) => u.email === email || u.phone === phone);
-// One message for both, so it does not say which of the two matched.
-const accountExists = () => new ApiError('account_exists', 'User already exists. An account with this email or phone number is already registered.', 409);
-// Slows down anyone trying many emails or numbers to find out who is registered.
-const DUPLICATE_LIMIT = 5;
-const DUPLICATE_WINDOW = 15 * 60_000;
-const recentDuplicates = () => (db.duplicateHits || []).filter((t) => Date.now() - t < DUPLICATE_WINDOW);
+// Sign-up looks the same whether or not the details are taken. Only the owner is told, by SMS.
+const OWNER_NOTICE = 'Demo only, SMS to the account owner: you already have an account. Log in or reset your password.';
+const SIGNUP_LIMIT = 10;
+const SIGNUP_WINDOW = 15 * 60_000;
+const recentSignups = () => (db.signupHits || []).filter((t) => Date.now() - t < SIGNUP_WINDOW);
 const reply = (o) => o;
 const demo = (c) => (CONFIG.MODE === 'mock' ? { _demoCode: c.code } : {});
 
@@ -220,6 +233,7 @@ function validateProfilePatch(b) {
     if (!Array.isArray(b.interests) || b.interests.length > CONFIG.LIMITS.MAX_INTERESTS) throw new ApiError('validation', 'Choose up to 6 interests.', 422);
     out.interests = b.interests.filter((i) => INTERESTS.includes(i));
   }
+  if (b.incomeRange !== undefined) out.incomeRange = INCOME_RANGES.includes(b.incomeRange) ? b.incomeRange : '';
   if (b.onboarded === true) out.onboarded = true;
   return out;
 }
@@ -244,18 +258,19 @@ on('POST', '/auth/register', async ({ body: b }) => {
   if (!b.confirmNigerian || !b.confirmSingleParent || !b.acceptTerms) v.confirm = 'Please accept all the confirmations to continue.';
   if (Object.keys(v).length) throw new ApiError('validation', 'Please fix the highlighted fields.', 422, v);
 
-  if (recentDuplicates().length >= DUPLICATE_LIMIT) throw new ApiError('rate_limited', 'Too many sign-up attempts. Please try again in 15 minutes.', 429);
-  if (isTaken(email, phone)) {
-    db.duplicateHits = [...recentDuplicates(), Date.now()];
-    save();
-    throw accountExists();
-  }
+  if (recentSignups().length >= SIGNUP_LIMIT) throw new ApiError('rate_limited', 'Too many sign-up attempts. Please try again in 15 minutes.', 429);
+  db.signupHits = [...recentSignups(), Date.now()];
 
   const salt = uid();
+  if (isTaken(email, phone)) {
+    await sha(salt + b.password); // keep timing similar
+    const dup = newChallenge('register', { exists: true });
+    return reply({ challengeId: dup.id, maskedTo: maskPhone(phone), ...(CONFIG.MODE === 'mock' ? { _demoNotice: OWNER_NOTICE } : {}) });
+  }
   const c = newChallenge('register', {
     payload: {
       id: 'user_' + uid().slice(0, 8), role: b.role, firstName: cleanText(b.firstName, 40), lastName: cleanText(b.lastName, 40), email, phone, dob: b.dob,
-      state: b.state, city: cleanText(b.city, 60), salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '', verified: true,
+      state: b.state, city: cleanText(b.city, 60), incomeRange: INCOME_RANGES.includes(b.incomeRange) ? b.incomeRange : '', salt, hash: await sha(salt + b.password), kids: 1, interests: [], bio: '', verified: true,
       onboarded: false, media: [], settings: DEFAULT_SETTINGS(), failCount: 0, createdAt: new Date().toISOString(),
     },
   });
@@ -268,12 +283,16 @@ on('POST', '/auth/otp/verify', async ({ body: b }) => {
   checkChallenge(b.challengeId, b.code, purpose);
   let user;
   if (purpose === 'register') {
+    if (c.exists) { // answers exactly like a wrong code
+      c.attempts++; save();
+      throw new ApiError('invalid_code', `Incorrect code. ${5 - c.attempts} attempts left.`, 400);
+    }
     user = c.payload;
     // Checked again here: another sign-up may have finished since the code was sent.
     if (isTaken(user.email, user.phone)) {
       delete db.challenges[c.id];
       save();
-      throw accountExists();
+      throw new ApiError('signup_failed', 'We could not finish creating this account. If you have signed up before, log in or reset your password.', 409);
     }
     db.users.push(user);
   } else {
@@ -291,7 +310,7 @@ on('POST', '/auth/otp/resend', async ({ body: b }) => {
   if (!c) throw new ApiError('invalid_code', 'Start again to get a new code.', 400);
   c.code = String(Math.floor(100000 + Math.random() * 900000));
   c.expires = Date.now() + 5 * 60_000; c.attempts = 0; save();
-  return reply({ ok: true, ...demo(c) });
+  return reply({ ok: true, ...(c.exists ? { _demoNotice: OWNER_NOTICE } : demo(c)) });
 });
 
 on('POST', '/auth/login', async ({ body: b }) => {
@@ -365,7 +384,10 @@ on('PATCH', '/me/settings', async ({ body: b }) => {
   }
   if (typeof b.paused === 'boolean') s.paused = b.paused;
   if (b.notifications) for (const k of Object.keys(s.notifications)) if (typeof b.notifications[k] === 'boolean') s.notifications[k] = b.notifications[k];
-  if (b.privacy && typeof b.privacy.hideLastActive === 'boolean') s.privacy.hideLastActive = b.privacy.hideLastActive;
+  if (b.privacy) {
+    s.privacy = { ...s.privacy };
+    for (const k of ['hideLastActive', 'blurPhotos', 'hideArea', 'privateMode']) if (typeof b.privacy[k] === 'boolean') s.privacy[k] = b.privacy[k];
+  }
   u.settings = s; save();
   return { user: self(u) };
 });
@@ -427,7 +449,7 @@ on('POST', '/me/media/([^/]+)/complete', async ({ params: [id], body: b }) => {
   const p = u.pendingMedia?.[id];
   if (!p) throw new ApiError('not_found', 'Upload not found.', 404);
   const item = { id, kind: p.kind, status: 'approved', durationSec: p.durationSec, createdAt: new Date().toISOString() };
-  if (p.kind === 'image') { item.url = b.previewUrl; item.thumbUrl = b.previewUrl; }
+  if (p.kind === 'image') { item.url = b.previewUrl; item.thumbUrl = b.previewUrl; item.blurUrl = b.blurUrl || ''; }
   else {
     item.posterUrl = b.posterUrl || '';
     if (b.mockBlob) await storeMockBlob(id, 'video', b.mockBlob);
@@ -456,8 +478,8 @@ on('GET', '/discover', async ({ query: q }) => {
   const pool = [...db.users.filter((x) => x.id !== u.id && x.onboarded && !x.settings?.paused && approvedMedia(x).some((m) => m.kind === 'image')), ...SEEDS];
   const items = pool.filter((x) => !swiped[x.id] && !blocked.has(x.id) && !isBlockedBetween(u.id, x.id) && (!wantRole || x.role === wantRole)
     && (x.age ?? ageFromDob(x.dob)) >= (+d.minAge || 18) && (x.age ?? ageFromDob(x.dob)) <= (+d.maxAge || 99)
-    && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
-  return { items: items.map(pub), nextCursor: null };
+    && canFind(x, u) && (!d.state || x.state === d.state) && (!q?.kids || (q.kids === '3' ? x.kids >= 3 : String(x.kids) === q.kids)));
+  return { items: items.map((x) => pub(x, u)), nextCursor: null };
 });
 
 on('POST', '/swipes', async ({ body: b }) => {
@@ -468,7 +490,7 @@ on('POST', '/swipes', async ({ body: b }) => {
   if (isBlockedBetween(u.id, target.id)) throw new ApiError('not_found', 'Profile not found.', 404);
   const prior = db.swipes[u.id] || {};
   if (Object.prototype.hasOwnProperty.call(prior, target.id)) throw new ApiError('conflict', 'You have already responded to this profile.', 409);
-  if (!target.seed && (!target.onboarded || target.settings?.paused || !approvedMedia(target).some((m) => m.kind === 'image'))) {
+  if (!target.seed && (!target.onboarded || !canFind(target, u) || target.settings?.paused || !approvedMedia(target).some((m) => m.kind === 'image'))) {
     throw new ApiError('not_found', 'Profile not found.', 404);
   }
   db.swipes[u.id] = { ...prior, [target.id]: b.action };
@@ -480,8 +502,8 @@ on('POST', '/swipes', async ({ body: b }) => {
     if (!target.seed) db.matches.push({ id: matchId, meId: target.id, otherId: u.id, createdAt });
     db.messages[matchId] = [];
     if (target.seed) setTimeout(() => botSay(matchId, 'Hello! It is lovely to match with you. How is your day going?'), 3500);
-    match = { id: matchId, user: pub(target) };
-    bus.emit('match:new', { id: matchId, user: pub(target) });
+    match = { id: matchId, user: pub(target, u) };
+    bus.emit('match:new', { id: matchId, user: pub(target, u) });
     // One clearly simulated incoming call gives the demo user a way to test
     // accept/decline and the fixed one-minute call screen without a live server.
     if (target.seed) {
@@ -490,7 +512,7 @@ on('POST', '/swipes', async ({ body: b }) => {
         if (!db.matches.some((x) => x.id === matchId && x.meId === u.id)) return;
         bus.emit('call:incoming', {
           callId: incomingCallId, matchId, type: 'voice',
-          maxSeconds: CONFIG.LIMITS.CALL_SECONDS, peer: pub(target),
+          maxSeconds: CONFIG.LIMITS.CALL_SECONDS, peer: pub(target, u),
         });
       }, 12000);
     }
@@ -526,7 +548,7 @@ on('GET', '/matches', async () => {
   const u = requireMe();
   const items = db.matches.filter((m) => m.meId === u.id && !isBlockedBetween(u.id, m.otherId)).map((m) => {
     const last = lastOf(m.id);
-    return { id: m.id, user: pub(findById(m.otherId)), createdAt: m.createdAt, lastMessage: last && { type: last.type, text: last.text, from: last.from, createdAt: last.createdAt },
+    return { id: m.id, user: pub(findById(m.otherId), u), createdAt: m.createdAt, lastMessage: last && { type: last.type, text: last.text, from: last.from, createdAt: last.createdAt },
       unread: (db.messages[m.id] || []).filter((x) => x.from === 'them' && !x.read).length };
   }).sort((a, b) => new Date(b.lastMessage?.createdAt || b.createdAt) - new Date(a.lastMessage?.createdAt || a.createdAt));
   return { items };
@@ -637,7 +659,7 @@ on('DELETE', '/blocks/([^/]+)', async ({ params: [id] }) => {
 });
 on('GET', '/blocks', async () => {
   const u = requireMe();
-  return { items: (db.blocks[u.id] || []).map(findById).filter(Boolean).map(pub) };
+  return { items: (db.blocks[u.id] || []).map(findById).filter(Boolean).map((x) => pub(x)) };
 });
 
 // ---- entry point ------------------------------------------------------------------

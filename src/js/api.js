@@ -127,7 +127,7 @@ export const api = {
       list: () => request('GET', '/me/media'),
       remove: (id) => request('DELETE', `/me/media/${encodeURIComponent(id)}`),
       upload: (file, meta, onProgress) => uploadViaPresign('/me/media/uploads', (id) => `/me/media/${encodeURIComponent(id)}/complete`, file, meta, onProgress,
-        isMock() ? { previewUrl: meta.previewUrl, posterUrl: meta.posterUrl } : {}),
+        isMock() ? { previewUrl: meta.previewUrl, blurUrl: meta.blurUrl, posterUrl: meta.posterUrl } : {}),
     },
   },
 

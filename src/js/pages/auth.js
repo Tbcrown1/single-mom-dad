@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { store } from '../store.js';
 import { navigate, safeNext } from '../router.js';
 import { signIn } from '../session.js';
-import { NG_STATES } from '../data.js';
+import { NG_STATES, INCOME_RANGES } from '../data.js';
 import { field, selectField, checkbox, otpInput, startCountdown, withBusy, formAlert, toast, logo, friendlyError } from '../ui.js';
 
 function authFrame(content, { back = '/', title } = {}) {
@@ -16,15 +16,8 @@ function authFrame(content, { back = '/', title } = {}) {
 }
 
 function announceDemo(r) {
+  if (CONFIG.MODE === 'mock' && r?._demoNotice) toast(r._demoNotice, { duration: 20000 });
   if (CONFIG.MODE === 'mock' && r?._demoCode) toast(`Demo mode: your code is ${r._demoCode}`, { duration: 20000 });
-}
-
-/** Alert for a duplicate sign-up, with the two ways back into the account. */
-function showAccountExists(alert, message) {
-  alert.show(message);
-  alert.el.append(h('div', { class: 'auth-links mt' }, h('a', { href: '#/login' }, 'Log in'), h('a', { href: '#/forgot' }, 'Forgot password?')));
-  alert.el.scrollIntoView({ block: 'center' });
-  toast('User already exists.', { type: 'error' });
 }
 
 // ---------------------------------------------------------------- login
@@ -72,7 +65,7 @@ export function otpPage() {
       toast(p.purpose === 'register' ? 'Phone verified. Welcome!' : 'Welcome back!', { type: 'success' });
       navigate(p.purpose === 'register' || !r.user.onboarded ? '/onboarding' : safeNext(p.next));
     } catch (err) {
-      if (err.code === 'account_exists') showAccountExists(alert, err.message);
+      if (err.code === 'signup_failed') alert.show(err.message);
       else otp.setError(friendlyError(err));
       if (err.code === 'too_many_attempts' || err.code === 'expired_code') alert.show('Please request a new code.');
       otp.clear();
@@ -89,6 +82,7 @@ export function otpPage() {
     h('h1', 'Enter your code'), h('p', { class: 'muted' }, `We sent a ${CONFIG.OTP.LENGTH}-digit code by SMS to ${p.maskedTo || 'your phone'}. It expires in 5 minutes.`),
     alert.el, otp.el, trust ? h('div', { style: { 'text-align': 'left', 'margin-top': '14px' } }, trust.el) : null,
     h('p', { class: 'mt' }, "Didn't get it? ", resend),
+    p.purpose === 'register' ? h('p', { class: 'small muted' }, 'No code? You may already have an account. ', h('a', { href: '#/login' }, 'Log in'), ' or ', h('a', { href: '#/forgot' }, 'reset your password'), '.') : null,
     h('p', { class: 'small' }, h('a', { href: p.purpose === 'register' ? '#/register' : '#/login' }, p.purpose === 'register' ? 'Wrong number? Go back' : 'Back to log in')),
     CONFIG.MODE === 'mock' ? h('p', { class: 'demo-note' }, 'Demo mode: the code appears in a pop-up at the bottom of the screen instead of an SMS.') : null);
   requestAnimationFrame(() => otp.focus());
@@ -167,8 +161,9 @@ export function registerPage() {
       const meter = strength(pw.input, () => data.email);
       const state = selectField({ label: 'State', name: 'state', options: NG_STATES, value: data.state || '', placeholder: 'Select your state' });
       const city = field({ label: 'City / town', name: 'city', value: data.city || '', required: false, maxlength: 60, autocomplete: 'address-level2' });
+      const income = selectField({ label: 'Monthly income range (optional, only you see it)', name: 'incomeRange', options: INCOME_RANGES, value: data.incomeRange || '', placeholder: 'Select', required: false });
       if (data.password) { pw.input.value = data.password; pw2.input.value = data.password; pw.input.dispatchEvent(new Event('input')); }
-      return { el: h('div', null, h('h1', 'Secure your account'), pw.el, meter.el, pw2.el, state.el, city.el),
+      return { el: h('div', null, h('h1', 'Secure your account'), pw.el, meter.el, pw2.el, state.el, city.el, income.el),
         validate() {
           [pw, pw2, state].forEach((x) => x.setError(''));
           const issues = meter.issues();
@@ -177,7 +172,7 @@ export function registerPage() {
           if (!state.value) { state.setError('Choose your state.'); return false; }
           return true;
         },
-        collect() { data.password = pw.input.value; data.state = state.value; data.city = city.value; } };
+        collect() { data.password = pw.input.value; data.state = state.value; data.city = city.value; data.incomeRange = income.value; } };
     },
     // 4. confirmations
     () => {
@@ -216,16 +211,12 @@ export function registerPage() {
       try {
         const r = await api.auth.register({
           role: data.role, firstName: data.firstName, lastName: data.lastName, dob: data.dob, phone: data.phone, email: data.email, password: data.password,
-          state: data.state, city: data.city, confirmNigerian: true, confirmSingleParent: true, acceptTerms: true, website: hp.value, captcha: await getCaptchaToken(),
+          state: data.state, city: data.city, incomeRange: data.incomeRange, confirmNigerian: true, confirmSingleParent: true, acceptTerms: true, website: hp.value, captcha: await getCaptchaToken(),
         });
         store.set({ pending: { id: r.challengeId, purpose: 'register', maskedTo: r.maskedTo || maskPhone(data.phone) } });
         data.password = ''; data.phoneRaw = '';
         announceDemo(r); navigate('/otp');
       } catch (err) {
-        if (err.code === 'account_exists') {
-          showAccountExists(alert, err.message);
-          return;
-        }
         if (err.details) {
           const map = { role: 0, firstName: 1, lastName: 1, dob: 1, phone: 1, email: 1, password: 2, state: 2, confirm: 3 };
           const first = Object.keys(err.details)[0];

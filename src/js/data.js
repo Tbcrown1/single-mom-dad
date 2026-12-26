@@ -15,5 +15,7 @@ export const KID_AGE_BANDS = ['Under 5', '5 to 12', '13 to 17', '18 and above', 
 export const RELIGIONS = ['Christian', 'Muslim', 'Traditional', 'Other', 'Prefer not to say'];
 export const INTENTS = ['Marriage', 'Serious relationship', 'Friendship first'];
 export const MORE_KIDS = ['Yes', 'No', 'Maybe'];
+// Monthly income, asked optionally. Private to the owner: never part of a public profile.
+export const INCOME_RANGES = ['Below ₦100,000', '₦100,000 - ₦250,000', '₦250,001 - ₦500,000', '₦500,001 - ₦1,000,000', 'Above ₦1,000,000', 'Prefer not to say'];
 
 export const ROLE_LABEL = { mom: 'Single mom', dad: 'Single dad' };

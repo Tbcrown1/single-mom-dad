@@ -27,10 +27,13 @@ export default function welcomePage() {
       h('section', { class: 'hero' },
         h('div', null,
           h('h1', 'Love again, with someone who ', h('em', 'understands your family.')),
-          h('p', { class: 'lead' }, 'A safe, private community made only for Nigerian single moms and single dads. Meet kind people, chat by text or voice note, and say hello on a one-minute call.'),
+          h('p', { class: 'lead' }, 'Starting again takes courage, and your privacy comes first. A community made only for Nigerian single moms and single dads. Meet kind people, chat by text or voice note, and say hello on a one-minute call.'),
           h('div', { class: 'row gap wrap mt' }, h('a', { class: 'btn btn-primary btn-lg', href: '#/register' }, 'Create my profile'), h('a', { class: 'btn btn-outline btn-lg', href: '#/login' }, 'I have an account')),
           h('div', { class: 'trust' }, ['Single parents only', 'Nigerians only', 'Phone verified'].map((t) => h('span', icon('check', 16), t)))),
         h('div', { class: 'hero-art', 'aria-hidden': 'true' }, cardArt('Adaeze', 'Single mom, Lagos', 340), h('div', { class: 'hero-heart' }, icon('heart', 34)), cardArt('Tunde', 'Single dad, Ibadan', 210)))),
+    h('section', { class: 'section' }, h('div', { class: 'container' }, h('h2', { class: 'title' }, 'You decide who sees you'),
+      h('div', { class: 'grid-3' }, [['Blurred photos', 'Your photos stay blurred until you both like each other.'], ['Private mode', 'Switch it on and only people you have liked can find you.'], ['Your area stays private', 'Others see your state, not your town. Your phone number and email are never shown.']]
+        .map(([t, d]) => h('div', { class: 'card step-card' }, h('h3', t), h('p', { class: 'muted mb0' }, d)))))),
     h('section', { class: 'section alt' }, h('div', { class: 'container' }, h('h2', { class: 'title' }, 'How it works'),
       h('div', { class: 'grid-3' }, [['Create your profile', 'Sign up with your Nigerian phone number, verify with a code, and add a few photos.'], ['Meet and match', 'Browse single parents near you. Like someone, and if they like you back, it is a match.'], ['Chat and connect', 'Send messages and voice notes, then share a one-minute call when you are both ready.']]
         .map(([t, d], i) => R(h('div', { class: 'card step-card' }, h('div', { class: 'step-num' }, i + 1), h('h3', t), h('p', { class: 'muted mb0' }, d))))))),

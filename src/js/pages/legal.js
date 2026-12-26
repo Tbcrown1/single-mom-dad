@@ -27,7 +27,7 @@ export function privacyPage() {
     h('p', 'We take your privacy seriously and process personal data in line with the Nigeria Data Protection Act 2023.'),
     h('h2', 'What we collect'), h('p', 'Account details (name, email, phone number, date of birth, location), profile content (photos, videos, bio), messages and voice notes, and technical data needed to keep the service secure.'),
     h('h2', 'How we use it'), h('p', 'To run the service, show your profile to other members, keep the community safe, and send verification codes and important notices.'),
-    h('h2', 'What others can see'), h('p', 'Your first name, age, state and city, children details you choose to share, bio, photos and videos. Your phone number, email and exact location are never shown to other members.'),
+    h('h2', 'What others can see'), h('p', 'Your first name, age, state, children details you choose to share and bio. Your town is shown only if you switch off Hide my exact area. Photos are blurred and videos hidden until you match, unless you switch blurring off. Your optional income range is never shown. Your phone number, email and exact location are never shown to other members.'),
     h('h2', 'Your rights'), h('p', 'You can edit your profile, delete your photos and videos, and delete your account at any time in Settings. You may also ask us to access or correct your data.'),
     h('h2', 'Contact'), h('p', `Email ${CONFIG.SUPPORT_EMAIL}.`));
 }

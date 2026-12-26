@@ -16,22 +16,21 @@ const signUp = (email, phone) => post('/auth/register', {
   role: 'mom', firstName: 'Ada', lastName: 'Okoro', email, phone, dob: '1990-01-01', password: 'StrongPass1234!',
   state: 'Lagos', confirmNigerian: true, confirmSingleParent: true, acceptTerms: true,
 });
-const verify = (r) => post('/auth/otp/verify', { challengeId: r.challengeId, code: r._demoCode });
+const verify = (challengeId, code) => post('/auth/otp/verify', { challengeId, code });
 
-test('an email or phone number can only be registered once', async () => {
+test('one account per email and phone, without revealing who is registered', async () => {
   const first = await signUp('ada@example.test', '08012345678');
   const racing = await signUp('ada@example.test', '08012345678');
-  await verify(first);
+  await verify(first.challengeId, first._demoCode);
+  await assert.rejects(verify(racing.challengeId, racing._demoCode), { code: 'signup_failed' });
 
-  // A sign-up started earlier cannot finish afterwards.
-  await assert.rejects(verify(racing), { code: 'account_exists' });
-  // Same email in another case, or same phone in another format.
-  await assert.rejects(signUp(' ADA@Example.test ', '08099999999'), { code: 'account_exists' });
-  await assert.rejects(signUp('new@example.test', '+234 801 234 5678'), { code: 'account_exists' });
-  // Different details still work.
-  assert.ok((await signUp('other@example.test', '08033333333')).challengeId);
+  for (const [email, phone] of [[' ADA@Example.test ', '08099999999'], ['new@example.test', '+234 801 234 5678']]) {
+    const again = await signUp(email, phone);
+    assert.ok(again.challengeId);
+    assert.equal(again._demoCode, undefined);
+    await assert.rejects(verify(again.challengeId, '123456'), { code: 'invalid_code', message: 'Incorrect code. 4 attempts left.' });
+    assert.equal((await post('/auth/otp/resend', { challengeId: again.challengeId }))._demoCode, undefined);
+  }
 
-  // Repeated probing is throttled.
-  for (let i = 0; i < 3; i++) await assert.rejects(signUp('ada@example.test', '08012345678'), { code: 'account_exists' });
-  await assert.rejects(signUp('ada@example.test', '08012345678'), { code: 'rate_limited' });
+  await assert.rejects(async () => { for (let i = 0; i < 12; i++) await signUp('ada@example.test', '08012345678'); }, { code: 'rate_limited' });
 });

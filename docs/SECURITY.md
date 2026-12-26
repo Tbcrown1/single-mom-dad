@@ -12,7 +12,7 @@
 | CSRF | `X-CSRF-Token` header on all state-changing requests, cookies `SameSite` |
 | Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` |
 | Open redirects | `?next=` restricted to in-app paths (`safeNext`) |
-| Account enumeration | Forgot-password and recovery never reveal whether an account exists. Registration does say "User already exists" (product decision), so it must be protected by CAPTCHA and strict rate limits |
+| Account enumeration | Forgot-password, recovery and registration never reveal whether an account exists; protect them with CAPTCHA and rate limits |
 | Brute force UX | Attempt counters, resend cooldown (60 s), lockout messages, captcha hook (`CAPTCHA_SITE_KEY`, `getCaptchaToken()`), honeypot field |
 | Weak passwords | 10+ chars, letter + number, common-password and email-name checks, live strength meter |
 | Malicious uploads | Files identified by **magic bytes** not extension; photos re-encoded to JPEG in-browser (strips EXIF/GPS); size limits; video length measured before upload |

@@ -3,7 +3,8 @@ import { CONFIG } from '../config.js';
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { signOut } from '../session.js';
-import { NG_STATES } from '../data.js';
+import { NG_STATES, INCOME_RANGES } from '../data.js';
+import { privacyControls } from '../components/privacy-controls.js';
 import { toggle, openModal, confirmDialog, field, withBusy, formAlert, toast, friendlyError, applyTheme, avatar } from '../ui.js';
 import { withShell } from '../components/shell.js';
 import { disableBiometricLock, enableBiometricLock, isBiometricLockEnabled, isBiometricPlatform } from '../biometrics.js';
@@ -102,7 +103,9 @@ export default function settingsPage({ user }) {
     section('Discovery', row('Show me', null, showSel), row('Location', null, stateSel),
       row('Pause my profile', 'Hide from Discover without deleting anything.', toggle({ checked: s().paused, label: 'Pause my profile', onChange: (v) => save({ paused: v }, v ? 'Profile paused.' : 'Profile visible again.') }))),
     section('Notifications', [['matches', 'New matches'], ['messages', 'Messages'], ['calls', 'Calls']].map(([k, l]) => row(l, null, toggle({ checked: s().notifications[k], label: l, onChange: (v) => save({ notifications: { [k]: v } }) })))),
-    section('Privacy', row('Hide when I was last active', null, toggle({ checked: s().privacy.hideLastActive, label: 'Hide last active', onChange: (v) => save({ privacy: { hideLastActive: v } }) })), link('Blocked people', 'lock', blocked)),
+    section('Privacy', privacyControls(s().privacy, (patch) => save({ privacy: patch })), row('Monthly income range', 'Only you can see this.', h('select', { class: 'input select', 'aria-label': 'Monthly income range', onChange: async (e) => {
+      try { const r = await api.me.update({ incomeRange: e.target.value }); u = r.user || u; store.set({ user: u }); toast('Saved.', { type: 'success' }); } catch (err) { toast(friendlyError(err), { type: 'error' }); }
+    } }, [['', 'Not set'], ...INCOME_RANGES.map((v) => [v, v])].map(([v, l]) => h('option', { value: v, selected: (u.incomeRange || '') === v }, l)))), row('Hide when I was last active', null, toggle({ checked: s().privacy.hideLastActive, label: 'Hide last active', onChange: (v) => save({ privacy: { hideLastActive: v } }) })), link('Blocked people', 'lock', blocked)),
     section('Appearance', row('Theme', null, themeSel)),
     section('Help and safety', link('Safety tips', 'shield', null, '#/safety'), link('Contact support', 'message', null, `mailto:${CONFIG.SUPPORT_EMAIL}`), link('Terms of Use', 'info', null, '#/terms'), link('Privacy Policy', 'info', null, '#/privacy')),
     h('div', { class: 'stack mt-lg' }, h('button', { class: 'btn btn-outline btn-block', type: 'button', onClick: () => signOut() }, icon('logout', 18), 'Log out'),

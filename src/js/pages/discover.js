@@ -34,6 +34,7 @@ export default function discoverPage({ user }) {
 
   function cardEl(u, isNext) {
     const photo = u.photoUrl;
+    const hiddenNote = u.photosHidden ? h('p', { class: 'small muted mb0' }, 'Photos stay private until you both like each other.') : null;
     const mediaCount = (u.media || []).length;
     const el = h('article', { class: `swipe-card ${isNext ? 'is-next' : ''}`, tabindex: isNext ? '-1' : '0', 'aria-label': `${u.firstName}, ${u.age}. ${ROLE_LABEL[u.role]}. Use left arrow to pass, right arrow to like.` },
       h('div', { class: 'sc-media' },
@@ -42,7 +43,7 @@ export default function discoverPage({ user }) {
         h('span', { class: 'stamp like' }, 'LIKE'), h('span', { class: 'stamp pass' }, 'PASS')),
       h('div', { class: 'sc-info' },
         h('div', { class: 'row between' }, h('h2', `${u.firstName}, ${u.age}`), u.verified ? h('span', { class: 'badge', title: 'Verified' }, icon('verified', 14), 'Verified') : null),
-        h('div', { class: 'sc-meta' }, h('span', { class: `badge ${u.role}` }, ROLE_LABEL[u.role]), h('span', icon('pin', 14), [u.city, u.state].filter(Boolean).join(', ')), u.kids ? h('span', icon('users', 14), `${u.kids} ${u.kids > 1 ? 'children' : 'child'}`) : null),
+        hiddenNote, h('div', { class: 'sc-meta' }, h('span', { class: `badge ${u.role}` }, ROLE_LABEL[u.role]), h('span', icon('pin', 14), [u.city, u.state].filter(Boolean).join(', ')), u.kids ? h('span', icon('users', 14), `${u.kids} ${u.kids > 1 ? 'children' : 'child'}`) : null),
         u.bio ? h('p', { class: 'sc-bio' }, u.bio) : null,
         u.interests?.length ? h('div', { class: 'chips' }, u.interests.slice(0, 3).map((i) => h('span', { class: 'chip chip-static' }, i))) : null));
     if (!isNext) enableDrag(el, u);

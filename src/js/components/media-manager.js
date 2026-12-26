@@ -40,7 +40,11 @@ async function processImage(file) {
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
   bmp.close?.();
   if (!blob) throw new UserError('That photo could not be processed. Please try another.');
-  return { file: new File([blob], 'photo.jpg', { type: 'image/jpeg' }), width: w, height: hgt, thumb: t.toDataURL('image/jpeg', 0.7) };
+  // A tiny copy for people who have not matched: too small to recover the face from.
+  const b = document.createElement('canvas');
+  b.width = Math.max(1, Math.round((12 * w) / Math.max(w, hgt))); b.height = Math.max(1, Math.round((12 * hgt) / Math.max(w, hgt)));
+  b.getContext('2d').drawImage(c, 0, 0, b.width, b.height);
+  return { file: new File([blob], 'photo.jpg', { type: 'image/jpeg' }), width: w, height: hgt, thumb: t.toDataURL('image/jpeg', 0.7), blur: b.toDataURL('image/jpeg', 0.6) };
 }
 
 async function inspectVideo(file) {
@@ -127,7 +131,7 @@ export function mediaManager({ media = [], onChange } = {}) {
         if (file.size > L.IMAGE_INPUT_MAX_MB * 1048576) throw new UserError(`That photo is larger than ${L.IMAGE_INPUT_MAX_MB} MB.`);
         uploads.set(key, { kind, progress: 0, label: 'Preparing…' }); render();
         const p = await processImage(file);
-        upFile = p.file; meta = { kind, width: p.width, height: p.height, previewUrl: p.thumb };
+        upFile = p.file; meta = { kind, width: p.width, height: p.height, previewUrl: p.thumb, blurUrl: p.blur };
       } else {
         if (sniff !== 'video') throw new UserError('Please choose an MP4, MOV or WebM video.');
         if (file.size > L.VIDEO_MAX_MB * 1048576) throw new UserError(`That video is larger than ${L.VIDEO_MAX_MB} MB. Try a shorter clip or lower quality.`);
